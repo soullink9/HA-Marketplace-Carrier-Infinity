@@ -5,21 +5,22 @@ creates one climate entity per zone, plus outdoor temperature and lifetime elect
 
 File map:
 - const.py        shared constants (domain, timings)
+- helpers.py      small pure functions (checking a reading is a usable number)
 - coordinator.py  the cloud connection, the 5-minute refresh, the websocket and the log redaction
 - diagnostics.py  the "Download diagnostics" file, with the account and its secrets redacted
 - entity.py       the base class (one device per Carrier system)
 - climate.py      the zone thermostats
 - sensor.py       outdoor temperature and the lifetime electricity meter
-- config_flow.py  the sign-in form and the "password changed" form
+- config_flow.py  the sign-in form, the "password changed" form and Reconfigure
 - translations/   the text shown in the UI (forms, errors, entity and preset names)
+- icons.json      the entities' icons
 - brand/          the icon Home Assistant shows for the integration
 """
 
-from __future__ import annotations
-
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntry
 
-from .const import PLATFORMS
+from .const import DOMAIN, PLATFORMS
 from .coordinator import CarrierConfigEntry, CarrierCoordinator, install_log_redaction
 
 
@@ -44,3 +45,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: CarrierConfigEntry) -> 
     If a platform fails to unload, Home Assistant raises a ConfigEntryError that tells the user why.
     """
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: CarrierConfigEntry, device: DeviceEntry) -> bool:
+    """Let the user delete a thermostat's device from the UI, but only once Carrier no longer lists it.
+
+    Devices are never removed automatically: Carrier sometimes leaves a system out of one refresh, and removing the
+    device then would take its electricity meter's lifetime total and its history with it.
+    """
+    serials = {identifier for domain, identifier in device.identifiers if domain == DOMAIN}
+    return not serials & set(entry.runtime_data.data)

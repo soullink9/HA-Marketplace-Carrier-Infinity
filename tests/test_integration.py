@@ -2,7 +2,7 @@
 Home Assistant stand-ins (stubs.py) and recorded Carrier data (tests/fixtures). Nothing touches Carrier's cloud: the
 coordinator is given a fake API that records what would have been sent.
 
-Run: python3 tests/test_integration.py      (needs carrier-api: pip install -r tests/requirements.txt)
+Run: python3 tests/test_integration.py      (needs carrier-api: pip install -r requirements_test.txt)
 """
 
 import asyncio
@@ -31,8 +31,9 @@ from carrier_api import (
     TemperatureUnits,
 )
 
-import carrier_infinity  # noqa: F401 - the integration's own modules load cleanly
+import carrier_infinity
 from carrier_infinity import climate, config_flow, coordinator as coord_mod, diagnostics, sensor
+from carrier_infinity.helpers import finite
 from carrier_infinity.const import DOMAIN, EXPECT_SECONDS
 
 RESULTS = {"pass": 0, "fail": 0}
@@ -101,15 +102,15 @@ async def test_coordinator():
     try:
         await c._async_update_data()
         check("wrong password: asks the user (reauth)", False, "no error")
-    except ConfigEntryAuthFailed:
-        check("wrong password: asks the user (reauth)", True)
+    except ConfigEntryAuthFailed as err:
+        check("wrong password: asks the user (reauth), with a translated message", err.translation_key == "auth_failed")
 
     c.api.fail_with = [CarrierApiGraphqlError("down")]
     try:
         await c._async_update_data()
         check("cloud error: entities go unavailable until the next refresh", False, "no error")
-    except UpdateFailed:
-        check("cloud error: entities go unavailable until the next refresh", True)
+    except UpdateFailed as err:
+        check("cloud error: entities go unavailable until the next refresh", err.translation_key == "update_failed")
 
     coord_mod.RETRY_PAUSE = 0  # the real pause is 10 seconds
     blip = "Carrier connection failed during GraphQL operation: getInfinitySystems"
@@ -122,7 +123,11 @@ async def test_coordinator():
         await c._async_update_data()
         check("cloud unreachable: unavailable, tries again in a minute", False, "no error")
     except UpdateFailed as err:
-        check("cloud unreachable: unavailable, tries again in a minute", err.retry_after == 60, err.retry_after)
+        check(
+            "cloud unreachable: unavailable, tries again in a minute",
+            (err.retry_after, err.translation_key) == (60, "cloud_unreachable"),
+            (err.retry_after, err.translation_key),
+        )
 
     c.data = await c._async_update_data()
     before = c.listener_updates
@@ -236,8 +241,8 @@ async def test_climate():
     try:
         await z.async_set_hvac_mode(HVACMode.OFF)
         check("a rejected change is reported", False, "no error")
-    except HomeAssistantError:
-        check("a rejected change is reported", True)
+    except HomeAssistantError as err:
+        check("a rejected change is reported, with a translated message", err.translation_key == "change_rejected")
     check("a rejected change is not shown", z.hvac_mode == HVACMode.COOL, z.hvac_mode)
     refreshes = getattr(c, "refresh_requests", 0)
     check("a change rejected outright doesn't reload from Carrier", refreshes == 0, refreshes)
@@ -257,6 +262,19 @@ async def test_climate():
     check("after the override window, Carrier's values are shown again", z.hvac_mode == HVACMode.HEAT, z.hvac_mode)
     coord_mod.monotonic = real
 
+    zone_status = c.data[serial].status.zones[0]
+    zone_status.temperature, zone_status.humidity = float("nan"), "junk"
+    check(
+        "a room temperature or humidity that isn't a number shows as Unknown",
+        (z.native_current_temperature, z.current_humidity) == (None, None),
+    )
+
+    z.async_entity_id_changed("climate.old_name")
+    check(
+        "renaming the entity ID is handled in place (the hook reaches Home Assistant's)",
+        z.entity_id_changes == ["climate.old_name"],
+    )
+
     c.data[serial].status.is_disconnected = True
     check("unavailable while the thermostat is offline with Carrier", not z.available)
 
@@ -272,6 +290,13 @@ async def test_sensors():
     status.temperature_unit = TemperatureUnits.CELSIUS
     check("outdoor temperature stays in °F on a thermostat set to °C", out.native_unit_of_measurement == "°F")
     status.temperature_unit = TemperatureUnits.FAHRENHEIT
+    status.outdoor_temperature = float("inf")
+    check("an outdoor temperature that isn't a number shows as Unknown", out.native_value is None, out.native_value)
+    check(
+        "only finite numbers count as readings",
+        [finite(v) for v in (1, 2.5, None, "3", float("nan"), float("-inf"), True)]
+        == [1.0, 2.5, None, None, None, None, None],
+    )
 
     def set_energy(y1, y2=None):
         """Replace year1 (and year2) in the fixture: cooling carries the number, gas must be ignored."""
@@ -318,6 +343,13 @@ async def test_sensors():
         values,
     )
     check("never goes down", all(b >= a for a, b in zip(values, values[1:], strict=False)))
+    before = e.native_value
+    check("a NaN reading adds nothing", read(e, ny + timedelta(hours=4), float("nan"), 2530) == before)
+    check("and the meter keeps counting after it", read(e, ny + timedelta(hours=5), 15, 2530) == before + 10)
+    e.async_entity_id_changed("sensor.old_name")
+    check(
+        "the meter declares its own entity ID hook (it loads saved state)", e.entity_id_changes == ["sensor.old_name"]
+    )
 
     # A save without a "year" key (it has "rolled" instead): a reading in October 2026, before New Year.
     SAVED.clear()
@@ -369,6 +401,13 @@ async def test_config_flow():
     except stubs.AbortFlow as abort:
         check("the same account can't be added twice", abort.reason == "already_configured")
 
+    FakeLogin.outcome = RuntimeError("something new")
+    with CapturedLog(config_flow._LOGGER) as log:
+        result = await config_flow.CarrierConfigFlow().async_step_user({"username": "x@example.com", "password": "pw9"})
+    check("an unexpected error shows 'unknown' on the form", result["errors"] == {"base": "unknown"}, result)
+    check("and its log line keeps the password out", "pw9" not in log.text and "something new" in log.text, log.text)
+    FakeLogin.outcome = None
+
     flow = config_flow.CarrierConfigFlow()
     flow.reauth_entry = ConfigEntry({"username": "me@example.com", "password": "old"})
     form = await flow.async_step_reauth({})
@@ -377,6 +416,68 @@ async def test_config_flow():
     check(
         "new password saved and the integration reloaded",
         flow.reauth_entry.data["password"] == "new" and result["reason"] == "reauth_successful",
+    )
+
+    entry = ConfigEntry({"username": "me@example.com", "password": "old"}, unique_id="me@example.com")
+    flow = config_flow.CarrierConfigFlow()
+    flow.reconfigure_entry = entry
+    form = await flow.async_step_reconfigure()
+    check(
+        "reconfigure form starts from the saved username", form["schema"]["suggested"] == {"username": "me@example.com"}
+    )
+    result = await flow.async_step_reconfigure({"username": "ME@example.com", "password": "newer"})
+    check(
+        "reconfigure: the new sign-in is checked, saved, and the integration reloaded",
+        result["reason"] == "reconfigure_successful" and entry.data["password"] == "newer" and entry.reloaded == 1,
+        result,
+    )
+    try:
+        await flow.async_step_reconfigure({"username": "someone.else@example.com", "password": "pw"})
+        check("reconfigure refuses a different account", False, "no abort")
+    except stubs.AbortFlow as abort:
+        check("reconfigure refuses a different account", abort.reason == "wrong_account")
+    FakeLogin.outcome = CarrierApiAuthError("x")
+    result = await flow.async_step_reconfigure({"username": "me@example.com", "password": "wrong"})
+    check("reconfigure shows a wrong password on the form", result["errors"] == {"base": "invalid_auth"}, result)
+    FakeLogin.outcome = None
+
+
+async def test_platforms():
+    """Entities for systems and zones that appear later, and deleting a device Carrier no longer lists."""
+    print("platforms")
+    c = await new_coordinator()
+    entry = c.config_entry
+    entry.runtime_data, entry.unloads = c, []
+    entry.async_on_unload = entry.unloads.append
+    added = []
+    await climate.async_setup_entry(object(), entry, added.extend)
+    await sensor.async_setup_entry(object(), entry, added.extend)
+    check("one thermostat per zone and two sensors per system at setup", len(added) == 3, added)
+
+    c.async_update_listeners()  # an ordinary update: nothing new
+    check("an update with nothing new adds nothing", len(added) == 3, added)
+    second = load_systems()[0]
+    second.profile.serial = "SERIAL2"
+    c.data["SERIAL2"] = second
+    c.async_update_listeners()
+    new = [(type(e).__name__, e._attr_unique_id) for e in added[3:]]
+    check(
+        "a thermostat added to the account gets its entities without a reload",
+        sorted(new) == [("CarrierZone", "SERIAL2_1"), ("Electricity", "SERIAL2_electricity"),
+                        ("OutdoorTemperature", "SERIAL2_outdoor_temperature")],
+        new,
+    )  # fmt: skip
+    check("the listeners are removed on unload", len(entry.unloads) == 2)
+
+    device = stubs.types.SimpleNamespace(identifiers={(DOMAIN, "SERIAL2")})
+    check(
+        "a device Carrier still lists can't be deleted",
+        not await carrier_infinity.async_remove_config_entry_device(object(), entry, device),
+    )
+    del c.data["SERIAL2"]
+    check(
+        "a device Carrier no longer lists can be deleted",
+        await carrier_infinity.async_remove_config_entry_device(object(), entry, device),
     )
 
 
@@ -423,7 +524,8 @@ async def test_diagnostics():
         "me@example.com" not in text and '"pw"' not in text and result["entry"]["data"]["password"] == "**REDACTED**",
         result["entry"],
     )
-    check("each system's data is included", [s["serial"] for s in result["systems"]] == ["SERIALXXX"])
+    check("each system's data is included", [s["profile"]["model"] for s in result["systems"]] == ["SYSTXCCWIC01-B"])
+    check("serial numbers are redacted", "SERIALXXX" not in text and "serial" in text)
     check("Carrier's raw status is included", result["systems"][0]["raw_status"]["oat"] == "30")
 
 
@@ -489,8 +591,50 @@ def test_files():
               ("config", "error", "cannot_connect"), ("config", "abort", "already_configured"),
               ("config", "abort", "reauth_successful"), ("entity", "sensor", "outdoor_temperature"),
               ("entity", "sensor", "electricity")}  # fmt: skip
+    needed |= {("config", "step", "reconfigure"), ("config", "error", "unknown"),
+               ("config", "abort", "reconfigure_successful"), ("config", "abort", "wrong_account")}  # fmt: skip
     missing = [k for k in needed if k[2] not in tr[k[0]][k[1]]]
     check("every form, error and sensor has its text", not missing, missing)
+    check(
+        "the English entity names never change (a new name would rename people's entities)",
+        {k: v["name"] for k, v in tr["entity"]["sensor"].items()}
+        == {"outdoor_temperature": "Outdoor temperature", "electricity": "Electricity"},
+    )
+    undescribed = [
+        (step, field)
+        for step, form in tr["config"]["step"].items()
+        for field in form.get("data", {})
+        if field not in form.get("data_description", {})
+    ]
+    check("every form field has a description", not undescribed, undescribed)
+
+    code = "\n".join(p.read_text() for p in base.glob("*.py"))
+    used = set(re.findall(r'translation_key\s*=\s*"([a-z_]+)"', code))
+    entity_keys = {"zone", "outdoor_temperature", "electricity"}
+    check(
+        "every error the code raises has its message",
+        used - entity_keys <= set(tr["exceptions"]) and used >= entity_keys,
+        sorted(used - entity_keys - set(tr["exceptions"])),
+    )
+
+    def strings(node):
+        if isinstance(node, dict):
+            for value in node.values():
+                yield from strings(value)
+        elif isinstance(node, str):
+            yield node
+
+    urls = [s for s in strings(tr) if re.search(r"https?://|www\.", s)]
+    check("no URL in any translation string (hassfest rejects them)", not urls, urls)
+
+    icons = json.loads((base / "icons.json").read_text())["entity"]
+    check(
+        "every entity has an icon by its translation key",
+        {(p, k) for p, keys in icons.items() for k in keys}
+        == {("climate", "zone"), ("sensor", "outdoor_temperature"), ("sensor", "electricity")}
+        and all("default" in v for keys in icons.values() for v in keys.values()),
+        icons,
+    )
 
     manifest = json.loads((base / "manifest.json").read_text())
     # The newest released section: a heading that starts with a version number, so "## Unreleased" (where changes
@@ -513,6 +657,7 @@ async def main():
     await test_coordinator()
     await test_climate()
     await test_sensors()
+    await test_platforms()
     await test_config_flow()
     await test_diagnostics()
     test_files()

@@ -1,5 +1,51 @@
 # Changelog
 
+## 2026.11.29
+
+Versions are now the release date. This release brings the project in line with how all of soullink9's Home Assistant
+integrations are built and released. The Marketplace offers it as an update to 1.4.2 as usual.
+
+- **Reconfigure.** The integration's menu now has **Reconfigure**, to change the saved Carrier password (or how the
+  username is written) at any time, checked with Carrier before it's saved. It has to stay the same Carrier account.
+- **New thermostats and zones appear by themselves.** A thermostat added to the Carrier account, or a zone added to a
+  system, gets its entities at the next update, without reloading the integration.
+- **Delete a thermostat that's gone.** Once Carrier no longer lists a thermostat, its device can be deleted from its
+  device page. Devices are never removed automatically, so a thermostat Carrier briefly leaves out keeps its history
+  and electricity total.
+- **Readings that aren't numbers show as Unknown.** A room or outdoor temperature, or a humidity, that Carrier sends
+  as something other than a number shows as Unknown instead of a wrong value, and the electricity meter skips such a
+  reading instead of adding it to the lifetime total.
+- **Clearer error messages.** A rejected change, a wrong password and an unreachable Carrier cloud now show
+  Home Assistant's translated messages. An unexpected error while signing in shows "Something unexpected went wrong"
+  on the form instead of a broken form.
+- **Diagnostics leave out serial numbers.** The **Download diagnostics** file now also redacts the serial numbers of
+  the thermostat and the indoor and outdoor units.
+- Renaming an entity's ID now updates it in place, as Home Assistant 2026.11 introduced (it becomes required in
+  2027.11). Every form field has a short description under it. Nothing changes in the entities' names or IDs.
+
+### Repository
+
+- **MIT licence** (was GPL-3.0), in the repository root and inside `custom_components/carrier_infinity/`, so it ships
+  in the zip.
+- Versions are dates (`YYYY.M.D`, with a fourth number for a second release on the same day) and tags `vYYYY.M.D`;
+  the release scripts refuse anything else and compare versions number by number. Releases are never pre-releases.
+- Every check is one script, `scripts/check.sh`, which the Gitea and GitHub workflows both call. GitHub's publish
+  step is `scripts/publish_github_release.sh`.
+- No telemetry: every workflow sets `GH_TELEMETRY=false` and `DO_NOT_TRACK=1`, and a test checks it. GitHub's CI
+  gets the code with plain git instead of `actions/checkout`, which reports to GitHub on pull requests. Every
+  workflow runs bash.
+- Gitea's jobs run in `python:3.14-trixie`, pinned by digest (was `python:3.14-bookworm`, unpinned), and pass their
+  token to git through the environment only.
+- ruff is pinned by version and wheel hashes in `requirements-ci.txt`; the tests' requirements moved to
+  `requirements_test.txt`.
+- The zip check also requires `brand/icon@2x.png` at 512×512, `brand/icon.png` at 256×256 and the licence.
+- The schema library is probatio, as Home Assistant 2026.11 uses (was voluptuous). No `from __future__` imports.
+- Docs reorganised into the standard pages: Installation, Entities, Dashboards and Automations, How the Numbers
+  Work, Troubleshooting, Privacy and Development (plus Local Control). New `SECURITY.md`; CONTRIBUTING.md
+  rewritten.
+- The tests stay plain scripts for now: pytest-homeassistant-custom-component has no release for Home Assistant 2026.11
+  yet.
+
 ## 1.4.2 (2026-11-23)
 
 Fixes for the outdoor temperature sensor.

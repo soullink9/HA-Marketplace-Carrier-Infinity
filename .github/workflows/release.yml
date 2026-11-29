@@ -3,7 +3,7 @@
 # (.gitea/workflows/release.yml publishes them on Gitea first; both use the scripts in scripts/.)
 #
 # GitHub ends up with the same releases as Gitea: the same files, title and notes. Releases start on Gitea, and
-# Gitea's push mirror brings their tags here (every 8 hours). Every push from the mirror starts this workflow:
+# Gitea's push mirror brings their tags here. Every push from the mirror starts this workflow:
 #   1. plan: lists the version tags with no published release here yet (scripts/plan_github_releases.py).
 #      Checking every tag, not only the one pushed, matters: when more than three tags arrive in one push GitHub
 #      starts no workflow for any of them, and a release whose run failed gets another go at the next push.
@@ -11,6 +11,7 @@
 #      built (the builds are repeatable, byte for byte) and publishes them with the same title and notes.
 # Actions tab → Release → Run workflow does the same straight away, without waiting for the mirror.
 # It never creates a tag: the mirror deletes tags Gitea doesn't have, so a tag made here wouldn't last.
+# It never runs on pull requests, so actions/checkout is fine here.
 name: Release
 
 on:
@@ -28,6 +29,15 @@ permissions: {}
 concurrency:
   group: release
   cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
+  GH_TELEMETRY: "false"
+  DO_NOT_TRACK: "1"
 
 jobs:
   plan:
@@ -62,6 +72,8 @@ jobs:
       fail-fast: false # a version that fails its checks doesn't hold up the others
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.releases) }}
+    env:
+      TAG: ${{ matrix.tag }} # a version tag: plan_github_releases.py lists nothing else
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,44 +85,17 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Check the version and take the release notes from CHANGELOG.md
+      - name: Check the tag and version, and take the release notes from CHANGELOG.md
         id: notes
-        env:
-          TAG: ${{ matrix.tag }}
         run: python3 scripts/release_notes.py "$TAG" "$GITHUB_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
 
-      - name: Install what the checks need
-        run: pip install -r tests/requirements.txt
-
-      - name: Lint and format (ruff)
-        run: ruff check && ruff format --check
-
-      - name: Run every test
-        run: |
-          # every scenario x two seeds, 3 years each (the full check is 30 years: see CONTRIBUTING.md)
-          python3 tests/test_integration.py
-          python3 tests/test_energy_soak.py 3 2
-          python3 tests/test_release.py
-
       # The asset keeps the same name in every release: .../releases/latest/download/carrier_infinity.zip relies on it.
-      - name: Build carrier_infinity.zip, and check it installs as custom_components/carrier_infinity/
-        run: python3 scripts/build_package.py
+      - name: Lint, every test, and build and check carrier_infinity.zip
+        run: scripts/check.sh
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ matrix.tag }}
           TITLE: ${{ steps.notes.outputs.title }}
-          PRERELEASE: ${{ steps.notes.outputs.prerelease }}
           LATEST: ${{ matrix.latest }}
-        run: |
-          # A draft on this tag is what GitHub leaves when a tag goes missing from Gitea for a while: replace it.
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
-            gh release delete "$TAG" --yes
-          fi
-          # "Latest" only for the newest version without a suffix, so publishing an older version after a newer one
-          # doesn't make it the one .../releases/latest/download/ hands out.
-          flags=(--latest="$LATEST")
-          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
-          # --verify-tag: publish on the tag Gitea sent, and never create one
-          gh release create "$TAG" dist/* --verify-tag --title "$TITLE" --notes-file notes.md "${flags[@]}"
+        run: scripts/publish_github_release.sh

@@ -1,13 +1,21 @@
-# Thermostats and Sensors
+# Entities
 
 Each Carrier system (thermostat) is one device, named as on the thermostat, with its model, serial number and
-firmware on the device page.
+firmware on the device page. Entity IDs below use a thermostat named **Home** with a zone named **Living Room**; yours
+follow your own names, and you can rename them in Home Assistant.
+
+| Entity | Example entity ID | Unit |
+|---|---|---|
+| A thermostat per zone | `climate.home_living_room` | the thermostat's own (°F or °C) |
+| Outdoor temperature | `sensor.home_outdoor_temperature` | °F from Carrier, shown in your unit |
+| Electricity | `sensor.home_electricity` | kWh |
 
 ## A thermostat per zone
 
 Every zone is a thermostat (climate entity), named as on the wall control. It shows the zone's temperature and
 humidity, what it's doing (heating, cooling, fan or idle), and the setpoints and fan speed of the activity it's
-running.
+running. It has Home Assistant's standard thermostat attributes (`current_temperature`, `current_humidity`,
+`preset_mode`, `fan_mode`, the targets and the lists of modes) and no others.
 
 ### Mode
 
@@ -56,8 +64,8 @@ fan speed of the activity the zone is running. Offered when the system has a fan
 
 | Sensor | What it shows |
 |---|---|
-| **Outdoor temperature** | The outdoor air temperature measured by the outdoor unit. Carrier reports it in °F whatever the thermostat displays; Home Assistant shows it in your unit. Unknown when Carrier sends no reading. |
-| **Electricity** | Lifetime electricity used by the whole system, in kWh. Only ever counts up. See [Electricity Meter](Electricity-Meter.md). |
+| **Outdoor temperature** | The outdoor air temperature measured by the outdoor unit. Carrier reports it in °F whatever the thermostat displays; Home Assistant shows it in your unit. Unknown when Carrier sends no reading. If you disabled it and enable it again, it shows Unknown until Home Assistant reloads the integration about 30 seconds later, which is normal. |
+| **Electricity** | Lifetime electricity used by the whole system, in kWh. Only ever counts up. See [How the Numbers Work](How-the-Numbers-Work.md#the-electricity-meter). |
 
 ## How quickly things update
 
@@ -70,7 +78,7 @@ fan speed of the activity the zone is running. Offered when the system has a fan
 
 - The thermostat is offline with Carrier (no internet at home, power cut): every entity of that system is
   unavailable until it's back.
-- Carrier stops listing a zone (after re-zoning, for example): that zone's thermostat is unavailable. Reload the
-  integration to pick up the new zones.
+- Carrier stops listing a zone (after re-zoning, for example): that zone's thermostat is unavailable. New zones get
+  their own thermostat at the next update.
 - Carrier's cloud is down, or sends something the library can't read yet: everything is unavailable until a later
   refresh works. See [Troubleshooting](Troubleshooting.md).

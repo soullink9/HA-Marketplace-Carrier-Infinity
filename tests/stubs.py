@@ -5,7 +5,7 @@ the electricity meter, the config flow) against small fakes of the Home Assistan
 Home Assistant 2026.11. If Home Assistant changes one of those APIs, update the fake here to match.
 
 It also replaces the network layer under carrier_api (aiohttp, gql), so nothing can reach Carrier's cloud.
-Needs carrier-api installed (pip install -r tests/requirements.txt).
+Needs carrier-api installed (pip install -r requirements_test.txt).
 """
 
 from datetime import UTC, datetime
@@ -129,7 +129,11 @@ class SensorStateClass(StrEnum):
     TOTAL_INCREASING = "total_increasing"
 
 
-class HomeAssistantError(Exception): ...
+class HomeAssistantError(Exception):
+    def __init__(self, *args, translation_domain=None, translation_key=None, translation_placeholders=None):
+        super().__init__(*args or ((translation_key,) if translation_key else ()))
+        self.translation_domain, self.translation_key = translation_domain, translation_key
+        self.translation_placeholders = translation_placeholders
 
 
 class ConfigEntryAuthFailed(HomeAssistantError): ...
@@ -137,7 +141,7 @@ class ConfigEntryAuthFailed(HomeAssistantError): ...
 
 class UpdateFailed(HomeAssistantError):
     def __init__(self, *args, retry_after=None, **kwargs):
-        super().__init__(*args)
+        super().__init__(*args, **kwargs)
         self.retry_after = retry_after
 
 
@@ -167,6 +171,12 @@ class DataUpdateCoordinator(Generic):
 
     def async_update_listeners(self):
         self.listener_updates += 1
+        for listener in list(getattr(self, "listeners", [])):
+            listener()
+
+    def async_add_listener(self, listener):
+        self.listeners = [*getattr(self, "listeners", []), listener]
+        return lambda: self.listeners.remove(listener)
 
     async def async_request_refresh(self):
         self.refresh_requests = getattr(self, "refresh_requests", 0) + 1
@@ -192,7 +202,8 @@ class CoordinatorEntity(Generic):
 
 
 class Entity:
-    pass
+    def async_entity_id_changed(self, old_entity_id):
+        self.entity_id_changes = [*getattr(self, "entity_id_changes", []), old_entity_id]
 
 
 class ClimateEntity(Entity):
@@ -228,7 +239,7 @@ class RestoreEntity(Entity):
 
 
 class ConfigFlow:
-    """Just enough of Home Assistant's ConfigFlow for our two forms."""
+    """Just enough of Home Assistant's ConfigFlow for our forms."""
 
     existing_unique_ids: set = set()  # unique ids of entries already set up
 
@@ -240,6 +251,7 @@ class ConfigFlow:
         self.hass = object()
         self.unique_id = None
         self.reauth_entry = None
+        self.reconfigure_entry = None
 
     async def async_set_unique_id(self, unique_id):
         self.unique_id = unique_id
@@ -248,8 +260,17 @@ class ConfigFlow:
         if self.unique_id in self.existing_unique_ids:
             raise AbortFlow("already_configured")
 
+    def _abort_if_unique_id_mismatch(self, *, reason="unique_id_mismatch"):
+        entry = self.reauth_entry or self.reconfigure_entry
+        if entry.unique_id != self.unique_id:
+            raise AbortFlow(reason)
+
+    def add_suggested_values_to_schema(self, schema, suggested):
+        return {"schema": schema, "suggested": suggested}
+
     def async_show_form(self, *, step_id, data_schema=None, errors=None, description_placeholders=None):
-        return {"type": "form", "step_id": step_id, "errors": errors or {}, "placeholders": description_placeholders}
+        return {"type": "form", "step_id": step_id, "errors": errors or {}, "placeholders": description_placeholders,
+                "schema": data_schema}  # fmt: skip
 
     def async_create_entry(self, *, title, data):
         return {"type": "create_entry", "title": title, "data": data}
@@ -257,10 +278,18 @@ class ConfigFlow:
     def _get_reauth_entry(self):
         return self.reauth_entry
 
-    def async_update_reload_and_abort(self, entry, *, data_updates):
+    def _get_reconfigure_entry(self):
+        return self.reconfigure_entry
+
+    def async_update_reload_and_abort(self, entry, *, title=None, data_updates):
         entry.data.update(data_updates)
+        if title is not None:
+            entry.title = title
         entry.reloaded += 1
-        return {"type": "abort", "reason": "reauth_successful"}
+        return {
+            "type": "abort",
+            "reason": "reauth_successful" if entry is self.reauth_entry else "reconfigure_successful",
+        }
 
 
 class TextSelectorType(StrEnum):
@@ -281,11 +310,11 @@ mod(
     UnitOfTemperature=UnitOfTemperature,
     UnitOfEnergy=UnitOfEnergy,
 )
-mod("homeassistant.core", HomeAssistant=object)
+mod("homeassistant.core", HomeAssistant=object, callback=lambda func: func)
 mod("homeassistant.config_entries", ConfigEntry=ConfigEntry, ConfigFlow=ConfigFlow, ConfigFlowResult=dict)
 mod("homeassistant.exceptions", HomeAssistantError=HomeAssistantError, ConfigEntryAuthFailed=ConfigEntryAuthFailed)
 mod("homeassistant.helpers")
-mod("homeassistant.helpers.device_registry", DeviceInfo=dict)
+mod("homeassistant.helpers.device_registry", DeviceInfo=dict, DeviceEntry=types.SimpleNamespace)
 SHARED_SESSION = MagicMock(name="Home Assistant's shared aiohttp session")
 mod("homeassistant.helpers.aiohttp_client", async_get_clientsession=lambda hass: SHARED_SESSION)
 REDACTED = "**REDACTED**"
@@ -339,7 +368,7 @@ mod(
     as_local=lambda d: d.astimezone(TZ),
 )
 sys.modules["homeassistant.util"].dt = sys.modules["homeassistant.util.dt"]
-mod("voluptuous", Schema=lambda s: s, Required=lambda k: k)
+mod("probatio", Schema=lambda s: s, Required=lambda k: k, Secret=lambda k: k)
 
 
 # --- Carrier data from the fixtures -------------------------------------------------------------------------------

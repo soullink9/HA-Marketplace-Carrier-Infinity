@@ -1,8 +1,7 @@
 """The base class every entity shares: one Home Assistant device per Carrier system (thermostat)."""
 
-from __future__ import annotations
-
 from carrier_api import System
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -41,3 +40,13 @@ class CarrierEntity(CoordinatorEntity[CarrierCoordinator]):
     def available(self) -> bool:
         """Available while Carrier lists the system and the thermostat is online with Carrier."""
         return super().available and self._serial in self.coordinator.data and not self._system.status.is_disconnected
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to Home Assistant 2026.11's in-place entity ID change.
+
+        When the user renames an entity's ID, Home Assistant updates the entity in place instead of removing it and
+        adding it again (mandatory from 2027.11). Nothing here is keyed on the entity ID: the coordinator and the
+        restore data go by unique ID, so there is nothing to move.
+        """
+        super().async_entity_id_changed(old_entity_id)

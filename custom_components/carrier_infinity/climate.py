@@ -9,8 +9,6 @@ How Carrier's model maps onto Home Assistant's:
   the temperature on the wall control. The "Resume schedule" preset drops the hold.
 """
 
-from __future__ import annotations
-
 from collections.abc import Awaitable, Callable
 import copy
 from functools import partial
@@ -35,12 +33,17 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import DOMAIN
 from .coordinator import CarrierConfigEntry, CarrierCoordinator
 from .entity import CarrierEntity
+from .helpers import finite
+
+# The coordinator does all the fetching, so entities never queue behind each other for updates.
+PARALLEL_UPDATES = 0
 
 # Carrier system mode -> Home Assistant HVAC mode.
 MODES = {
@@ -61,13 +64,24 @@ async def async_setup_entry(
     entry: CarrierConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add a climate entity for every enabled zone of every system on the account."""
+    """Add a climate entity for every zone of every system on the account, and for any that appear later."""
     coordinator = entry.runtime_data
-    zones = []
-    for serial, system in coordinator.data.items():
-        for zone in system.config.zones:
-            zones.append(CarrierZone(coordinator, serial, zone.api_id))
-    async_add_entities(zones)
+    added: set[tuple[str, str]] = set()  # (serial, zone id) of the entities already added
+
+    @callback
+    def add_new_zones() -> None:
+        """Add the zones Carrier lists that have no entity yet (a new thermostat, or a re-zoned system)."""
+        zones = []
+        for serial, system in coordinator.data.items():
+            for zone in system.config.zones:
+                if (serial, zone.api_id) not in added:
+                    added.add((serial, zone.api_id))
+                    zones.append(CarrierZone(coordinator, serial, zone.api_id))
+        if zones:
+            async_add_entities(zones)
+
+    add_new_zones()
+    entry.async_on_unload(coordinator.async_add_listener(add_new_zones))
 
 
 class CarrierZone(CarrierEntity, ClimateEntity):
@@ -152,12 +166,12 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     @property
     def native_current_temperature(self) -> float | None:
         """Room temperature measured by the zone's sensor."""
-        return self._status_zone.temperature
+        return finite(self._status_zone.temperature)
 
     @property
     def current_humidity(self) -> float | None:
         """Room humidity measured by the zone's sensor."""
-        return self._status_zone.humidity
+        return finite(self._status_zone.humidity)
 
     @property
     def hvac_mode(self) -> HVACMode | None:
@@ -237,7 +251,11 @@ class CarrierZone(CarrierEntity, ClimateEntity):
                 # Part of the change went through (say the setpoints, but not the hold): nothing is shown as written,
                 # so reload from Carrier rather than leave Home Assistant showing what the zone had before.
                 await self.coordinator.async_request_refresh()
-            raise HomeAssistantError(f"Carrier cloud rejected the change: {err}") from err
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="change_rejected",
+                translation_placeholders={"error": str(err)},
+            ) from err
         for name, value in expect.items():
             zone = None if name == "mode" else self._zone_id
             self.coordinator.expect((self._serial, zone, name), value)
@@ -263,7 +281,7 @@ class CarrierZone(CarrierEntity, ClimateEntity):
         fan = next(k for k, v in FANS.items() if v == fan_mode)
         activity = self._config_zone.find_activity(ActivityTypes(self.preset_mode))
         if activity is None:
-            raise HomeAssistantError("Current activity unknown, try again shortly")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="activity_unknown")
         await self._run(
             {"fan": fan_mode},
             partial(self.coordinator.api.update_fan, self._serial, self._zone_id, activity.type, fan),
@@ -296,7 +314,7 @@ class CarrierZone(CarrierEntity, ClimateEntity):
         """
         manual = self._config_zone.find_activity(ActivityTypes.MANUAL)
         if manual is None:
-            raise HomeAssistantError("This zone has no manual activity")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="no_manual_activity")
         heat = kwargs.get(ATTR_TARGET_TEMP_LOW, self._heat)
         cool = kwargs.get(ATTR_TARGET_TEMP_HIGH, self._cool)
         if (temp := kwargs.get(ATTR_TEMPERATURE)) is not None:

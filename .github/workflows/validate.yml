@@ -1,5 +1,6 @@
 # The Marketplace's own checks (the HACS action): the catalog requires a passing run with nothing ignored.
 # See https://contributors.home-assistant.io/marketplace/reference/validation/
+# The action reads the repository itself, so there is no checkout.
 name: Validate
 
 on:
@@ -9,8 +10,18 @@ on:
     - cron: "0 0 * * *"
   workflow_dispatch:
 
-# The action is pinned to a commit, so a change pushed to its branch can't change what runs. Update the pin by hand.
+# Nothing by default; the job only reads. The action is pinned to a commit, so a change pushed to its branch can't
+# change what runs. Update the pin by hand.
 permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
+  GH_TELEMETRY: "false"
+  DO_NOT_TRACK: "1"
 
 jobs:
   validate-hacs:

@@ -3,10 +3,9 @@
 It holds the config entry and everything Carrier reports for each system, for attaching to a bug report: the values as
 carrier_api read them, and Carrier's raw status as it arrived (so a reading carrier_api could not read, such as a blank
 outdoor temperature, shows what Carrier actually sent). The
-account's username (also the entry's title and unique id), its password and any token are replaced by REDACTED.
+account's username (also the entry's title and unique id), its password, any token and the equipment's serial numbers
+are replaced by REDACTED.
 """
-
-from __future__ import annotations
 
 from typing import Any
 
@@ -26,6 +25,12 @@ TO_REDACT = {
     "refresh_token",
     "id_token",
     "token",
+    # Serial numbers of the thermostat and the indoor and outdoor units, as carrier_api names them and as Carrier does.
+    "serial",
+    "indoor_serial",
+    "outdoor_serial",
+    "indoorSerial",
+    "outdoorSerial",
 }
 
 

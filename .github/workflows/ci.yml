@@ -1,5 +1,8 @@
-# Checks every push and pull request, weekly (to catch Home Assistant changes), and on demand.
-# Everything here except hassfest can also be run locally; see CONTRIBUTING.md.
+# Checks every push and pull request, weekly (to catch Home Assistant changes), and on demand: lint, Home Assistant's
+# hassfest, and every test with the zip build (scripts/check.sh, the same script Gitea's runner uses).
+#
+# It runs on pull requests, so it gets the code with plain git instead of actions/checkout: on a pull request to a
+# public repository, checkout sends GitHub a report that can't be switched off (see docs/Privacy.md, Telemetry).
 name: CI
 
 on:
@@ -9,54 +12,54 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
-# Every action is pinned to a commit (its version in the comment), so a moved tag or branch can't change what runs.
-# Each job gets only the access it needs; nothing by default.
-permissions: {}
+# Read-only: nothing here writes. Every action is pinned to a commit (its version in the comment), so a moved tag or
+# branch can't change what runs.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # No telemetry from any tool a job runs (gh's opt-out, and DO_NOT_TRACK for the rest). Checked by test_release.py.
+  GH_TELEMETRY: "false"
+  DO_NOT_TRACK: "1"
 
 jobs:
   lint:
     name: Lint and format (ruff)
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Get the code
+        run: |
+          git init -q . && git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: pip install ruff
-      - run: ruff check
-      - run: ruff format --check
+      - run: scripts/check.sh lint
 
   hassfest:
     name: Home Assistant's integration checks (hassfest)
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Get the code
+        run: |
+          git init -q . && git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: home-assistant/actions/hassfest@07f46fd2e19967768b5fd3000f91f857452b767c # 2026.11.0
 
   tests:
-    name: Tests (integration tests, 3-year electricity simulation)
+    name: Tests (integration, 3-year electricity simulation, release scripts) and the zip
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Get the code
+        run: |
+          git init -q . && git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      # Home Assistant 2026.11 runs on Python 3.14 and supports nothing older
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: pip install -r tests/requirements.txt
-      - run: python tests/test_integration.py
-      # every scenario x two seeds, 3 years each (the full check is 30 years: see CONTRIBUTING.md)
-      - run: python tests/test_energy_soak.py 3 2
-      - run: python tests/test_release.py
-      - name: Build carrier_infinity.zip, and check it installs
-        run: python scripts/build_package.py
+      - run: scripts/check.sh test

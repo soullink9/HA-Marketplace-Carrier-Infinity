@@ -21,20 +21,22 @@ tests/test_energy_soak.py over many simulated years):
   have passed even if year1 has already grown back.
 """
 
-from __future__ import annotations
-
 from datetime import datetime, timedelta
 
 from carrier_api import EnergyPeriod, EnergyUsageMetric
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfEnergy, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .coordinator import CarrierConfigEntry, CarrierCoordinator
 from .entity import CarrierEntity
+from .helpers import finite
+
+# The coordinator does all the fetching, so entities never queue behind each other for updates.
+PARALLEL_UPDATES = 0
 
 # Every Carrier energy category except gas (gas is fuel burned, not electricity).
 ELECTRIC = [m for m in EnergyUsageMetric if m is not EnergyUsageMetric.GAS]
@@ -48,10 +50,23 @@ async def async_setup_entry(
     entry: CarrierConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the outdoor temperature and electricity sensors for every system on the account."""
+    """Add the outdoor temperature and electricity sensors for every system on the account, and for new ones."""
     coordinator = entry.runtime_data
-    for serial in coordinator.data:
-        async_add_entities([OutdoorTemperature(coordinator, serial), Electricity(coordinator, serial)])
+    added: set[str] = set()  # serials of the systems whose sensors were already added
+
+    @callback
+    def add_new_systems() -> None:
+        """Add the sensors of systems Carrier lists that have none yet (a thermostat added to the account)."""
+        sensors = []
+        for serial in coordinator.data:
+            if serial not in added:
+                added.add(serial)
+                sensors += [OutdoorTemperature(coordinator, serial), Electricity(coordinator, serial)]
+        if sensors:
+            async_add_entities(sensors)
+
+    add_new_systems()
+    entry.async_on_unload(coordinator.async_add_listener(add_new_systems))
 
 
 class OutdoorTemperature(CarrierEntity, SensorEntity):
@@ -71,8 +86,8 @@ class OutdoorTemperature(CarrierEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """The latest outdoor temperature."""
-        return self._system.status.outdoor_temperature
+        """The latest outdoor temperature (Unknown when Carrier sends none, or something that isn't a number)."""
+        return finite(self._system.status.outdoor_temperature)
 
 
 class Electricity(CarrierEntity, RestoreEntity, SensorEntity):
@@ -130,6 +145,14 @@ class Electricity(CarrierEntity, RestoreEntity, SensorEntity):
             self._year = year
         self._accumulate()
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Confirm the meter survives an in-place entity ID change: its saved state goes by unique ID, not entity ID.
+
+        Home Assistant asks every class that loads state when added (async_added_to_hass, above) to say so itself.
+        """
+        super().async_entity_id_changed(old_entity_id)
+
     def _handle_coordinator_update(self) -> None:
         """Count each new reading before the state is written (called by the coordinator on every update)."""
         self._accumulate()
@@ -144,8 +167,9 @@ class Electricity(CarrierEntity, RestoreEntity, SensorEntity):
             return None
         values = []
         for metric in ELECTRIC:
-            value = measurement.value_for_metric(metric)
-            if value is not None:  # Carrier leaves out categories the system doesn't have
+            # Carrier leaves out categories the system doesn't have; a negative or non-numeric figure is junk.
+            value = finite(measurement.value_for_metric(metric))
+            if value is not None and value >= 0:
                 values.append(value)
         return sum(values) if values else None
 

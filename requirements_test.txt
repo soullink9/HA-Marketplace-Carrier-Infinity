@@ -1,0 +1,6 @@
+# What the tests import beyond Python 3.14 itself: carrier-api, at the version manifest.json requires (the tests use
+# its models and recorded responses). Home Assistant itself is not installed: tests/stubs.py stands in for it.
+#
+# pytest-homeassistant-custom-component replaces the stand-ins once a release of it brings Home Assistant 2026.11:
+# the newest (0.13.375) brings 2026.10.4, which lacks the 2026.11 APIs the integration uses.
+carrier-api==3.12.0

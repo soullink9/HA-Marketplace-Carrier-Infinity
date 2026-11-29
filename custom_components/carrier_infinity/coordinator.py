@@ -9,8 +9,6 @@ Data flow:
   while after a change.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import logging
@@ -63,6 +61,7 @@ _REDACTED_LOGGERS = (
     "carrier_api.api_websocket",
     "carrier_api.api_websocket_data_updater",
     __name__,
+    f"{__package__}.config_flow",  # its sign-in check logs unexpected errors with their traceback
 )
 
 
@@ -155,15 +154,22 @@ class CarrierCoordinator(DataUpdateCoordinator[dict[str, System]]):
         except CarrierApiAuthError as err:
             # The password itself is wrong now. Stop here (repeated sign-ins could lock the Carrier
             # account) and let Home Assistant ask for the new password (config_flow reauth step).
-            raise ConfigEntryAuthFailed("Carrier rejected the saved password") from err
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="auth_failed") from err
         except (CarrierApiConnectionError, TimeoutError) as err:
             # Still unreachable: entities go unavailable, and the next try comes in RETRY_AFTER seconds
             # rather than a whole FULL_REFRESH, so they are back soon after Carrier is.
-            raise UpdateFailed(f"Carrier cloud error: {err}", retry_after=RETRY_AFTER) from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="cloud_unreachable",
+                translation_placeholders={"error": str(err)},
+                retry_after=RETRY_AFTER,
+            ) from err
         except (CarrierApiError, KeyError, ValueError) as err:
             # KeyError/ValueError: Carrier sent data carrier_api could not parse (for example a new
             # preset name). Entities go unavailable until a later refresh parses again.
-            raise UpdateFailed(f"Carrier cloud error: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="update_failed", translation_placeholders={"error": str(err)}
+            ) from err
 
     async def _load(self) -> dict[str, System]:
         """One full load, signing in again with the password (once) if the saved session has expired."""

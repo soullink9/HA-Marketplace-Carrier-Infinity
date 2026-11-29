@@ -1,9 +1,33 @@
-# Electricity Meter
+# How the Numbers Work
+
+Every value comes from Carrier's cloud, as the Carrier app sees it. The integration doesn't measure anything itself;
+it passes Carrier's figures on, and keeps one running total of its own (the electricity meter).
+
+## Where each value comes from
+
+| Value | From Carrier | Notes |
+|---|---|---|
+| Room temperature and humidity | the zone's status, measured by the zone's sensor | in the unit the thermostat displays; Unknown if Carrier sends something that isn't a number |
+| Heating, cooling, fan or idle | the zone's status ("conditioning") | Off whenever the system mode is off |
+| Mode | the system's configuration | one mode for every zone |
+| Preset | the activity the zone is running now | from the zone's status |
+| Target temperatures and fan speed | the configuration of the activity the zone is running | Carrier updates the configuration sooner than the status after a change |
+| Outdoor temperature | the system's status, measured by the outdoor unit | always °F from Carrier, whatever the thermostat displays; Home Assistant converts it |
+| Electricity | Carrier's yearly energy figures | a lifetime total the integration keeps (below) |
+
+## How quickly it updates
+
+- **Changes from Home Assistant show straight away.** Carrier's cloud keeps reporting the old value for a few
+  minutes after a change, so for 5 minutes Home Assistant shows the value it sent instead.
+- **Changes at the wall or in the Carrier app arrive within seconds**, over Carrier's live connection (websocket).
+- **Everything is re-read every 5 minutes** as a safety net. The electricity meter updates then.
+
+## The electricity meter
 
 Each Carrier system gets one **Electricity** sensor: the electricity the whole system has used, in kWh, as a lifetime
 total that **only ever counts up and never resets**. That's the shape the Energy dashboard needs.
 
-## Why it keeps its own total
+### Why it keeps its own total
 
 Carrier only reports energy per calendar year:
 
@@ -19,15 +43,15 @@ total and adds to it:
   (from the last reading it took to the year's final figure).
 
 It adds up every electric category Carrier reports (heating, cooling, fan, and so on), and leaves out gas, which is
-fuel burned rather than electricity.
+fuel burned rather than electricity. A figure that isn't a number, or is negative, is skipped.
 
-## Where it starts
+### Where it starts
 
 The meter starts at **this year's usage so far** on its first reading, not at the system's lifetime usage (Carrier
 doesn't report that). From then on it counts everything. In early January, a first reading may still be last year's
 figure, so the meter allows for Carrier's New Year arriving within the next two weeks.
 
-## How accurate it is
+### How accurate it is
 
 - The figures are **Carrier's own**, so the meter is only as accurate as Carrier's energy reporting.
 - It updates every **5 minutes**, when Home Assistant re-reads the system. Carrier itself may update its figures less
@@ -35,7 +59,7 @@ figure, so the meter allows for Carrier's New Year arriving within the next two 
 - Over years, the meter stays within a few kWh of Carrier's yearly totals. The only usage it can miss is usage no
   meter could have seen (for example, if Carrier never published a final total for a year).
 
-## Carrier's quirks it handles
+### Carrier's quirks it handles
 
 Carrier's data isn't always tidy. The meter allows for what it does in practice, and every case is tested over
 decades of simulated readings:
@@ -50,13 +74,13 @@ decades of simulated readings:
   year can still be recovered.
 - **Dips:** a figure that goes down without a New Year is ignored.
 
-## Its state
+### Its state
 
 The total (and what the meter needs to carry on counting) is saved by Home Assistant and restored after restarts and
 updates. Removing the integration removes the sensor and its saved total; the Energy dashboard keeps the history it
 already recorded.
 
-## Energy dashboard
+### Energy dashboard
 
 Open **Settings → Dashboards → Energy** and add the **Electricity** sensor under **Individual devices**. It shows
 how much of your home's electricity went to heating and cooling.

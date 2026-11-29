@@ -1,78 +1,146 @@
 # Development
 
-For anyone changing the code. [CONTRIBUTING.md](../CONTRIBUTING.md) has the rules the code keeps, the file map, how to
-check a change and how to release. This page explains how data flows.
+How the integration works inside. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to check, commit and release a
+change.
 
-## One account, one coordinator
+## File structure
+
+```text
+custom_components/carrier_infinity/
+  __init__.py      setup, unload, and deleting a device Carrier no longer lists
+  const.py         the domain, platforms and every timing
+  helpers.py       small pure functions (is a reading a usable number)
+  coordinator.py   the cloud connection: 5-minute refresh, websocket, sign-in retry, just-written values, log redaction
+  entity.py        the base entity: one device per Carrier system, availability, the entity ID change hook
+  climate.py       the thermostat for each zone
+  sensor.py        outdoor temperature and the lifetime electricity meter
+  config_flow.py   sign-in, the password-changed form (reauth) and Reconfigure
+  diagnostics.py   the "Download diagnostics" file, secrets and serial numbers redacted
+  translations/en.json  form text, entity and preset names, error messages
+  icons.json       the entities' icons, by translation key
+  brand/           icon.png (256×256) and icon@2x.png (512×512); the source art is docs/images/icon.svg
+  LICENSE          MIT, the same as the repository's (it ships in the zip)
+  manifest.json    metadata and the one version number
+```
+
+## How an update works
 
 `CarrierCoordinator` (in `coordinator.py`) is created per Carrier account and owns the cloud connection
-(`carrier_api.ApiConnectionGraphql`). Its `data` is `{system serial: carrier_api System}`.
+(`carrier_api.ApiConnectionGraphql`, on Home Assistant's shared web session).
 
 - **Full refresh, every 5 minutes** (`FULL_REFRESH`): `api.load_data()` loads every system. If the saved session has
   expired, it signs in again once with the password; a rejected password raises `ConfigEntryAuthFailed`, which stops
-  updates and starts the reauth form. Carrier data the library can't parse (`KeyError`, `ValueError`) becomes
-  `UpdateFailed`, so entities go unavailable until a refresh parses again.
+  updates and starts the reauth form. A connection blip is retried once after 10 seconds; if Carrier is still
+  unreachable, `UpdateFailed` makes the entities unavailable and the next try comes after a minute. Carrier data the
+  library can't parse (`KeyError`, `ValueError`) is also `UpdateFailed`. Every one of these has its message in
+  `translations/en.json` under `exceptions`.
 - **Websocket, in between:** `websocket_loop` runs as a config-entry background task. Carrier pushes changes;
   `WebsocketDataUpdater` patches the loaded `System` objects in place, and the coordinator redraws the entities. A
   dropped socket reconnects after 10 seconds, doubling each time up to 10 minutes, and back to 10 seconds once it has
   stayed up for 5 minutes. While waiting for a new password, it doesn't reconnect.
+- **New systems and zones:** each platform listens to the coordinator and adds entities for any system or zone it
+  hasn't seen, so they appear without a reload. Nothing is removed automatically (see the trade-offs below).
 
-## Showing just-written values
+### Showing just-written values
 
 After Home Assistant changes something, Carrier's cloud keeps reporting (and re-broadcasting) the old value for a few
 minutes. So each change records the values it produces with `coordinator.expect(key, value)`, and
 `coordinator.shown(key, actual)` returns that value for `EXPECT_SECONDS` (5 minutes) instead of Carrier's. Keys are
-`(serial, zone id, field)`, with zone `None` for the system-wide mode.
+`(serial, zone id, field)`, with zone `None` for the system-wide mode. If a change only partly goes through, nothing
+is shown as written and the coordinator refreshes straight away.
 
-## Entities
+## Data shapes
 
-- `entity.py`: `CarrierEntity`, one device per system (identified by serial). Unavailable when Carrier stops listing
-  the system or reports it disconnected.
-- `climate.py`: `CarrierZone`, one per zone. It reads the zone's **configuration** (activities, setpoints, hold) and
-  **status** (temperature, humidity, conditioning). Setpoints come from the configuration of the running activity,
-  which Carrier updates sooner than the status. Setting a temperature writes the manual activity and holds it;
-  `Resume schedule` works out which activity the schedule resumes on a copy of the zone without its hold, so the
-  display is right straight away.
-- `sensor.py`: `OutdoorTemperature`, and `Electricity`, the lifetime meter. Its module docstring explains how
-  Carrier's yearly figures become one total; its state is saved with `extra_restore_state_data`.
+- `coordinator.data` is `{system serial: carrier_api System}`. A `System` has `profile` (name, model, firmware,
+  serial), `status` (temperatures, humidity, what each zone is doing, outdoor temperature, unit, online or not),
+  `config` (mode, zones with their activities, setpoints, fan and hold) and `energy` (per-year figures by category).
+- A zone is in two halves: its configuration (`ConfigZone`) and its status (`StatusZone`), matched by `api_id`.
+- Readings pass through `helpers.finite`: anything that isn't a finite number is treated as missing.
+- The electricity meter saves `total`, `last`, `year`, `prior`, `tail_from` and `seen` with Home Assistant's restore
+  state (`extra_restore_state_data`). Adding a key is safe; renaming or reshaping one needs a conversion in
+  `Electricity.async_added_to_hass`. Its module docstring explains how Carrier's yearly figures become one total.
 
-## Tests
+## Entity naming and IDs
+
+- Every entity has `has_entity_name`. Sensor names come from `translations/en.json` (`outdoor_temperature`,
+  `electricity`); a zone's thermostat is named after the zone, as Carrier reports it. Icons come from `icons.json` by
+  translation key.
+- Unique IDs never change: `<serial>_<zone id>`, `<serial>_outdoor_temperature` and `<serial>_electricity`. Changing
+  one would orphan people's entities, history and Energy dashboard settings.
+- One device per system, identified by `(carrier_infinity, <serial>)`.
+- The config entry's unique ID is the username in lower case (see the trade-offs below).
+
+## Data sources
+
+Only Carrier's cloud, through [carrier_api](https://github.com/dahlb/carrier_api) (MIT), pinned exactly in
+`manifest.json`. The integration never builds its own requests to Carrier: carrier_api knows Carrier's private API
+and is updated when Carrier changes it. The thermostat's design (how Carrier's modes, activities and fan speeds map
+onto Home Assistant, holds on the manual activity, showing just-written values) follows
+[ha_carrier](https://github.com/dahlb/ha_carrier) by the same author. Every host it contacts is listed in
+[Privacy](Privacy.md).
+
+## Quality scale and trade-offs
+
+Home Assistant's integration quality scale is the checklist. What doesn't apply, and what was decided against:
+
+- **Unique ID from the username.** Carrier identifies an account only by its username (every query takes it), so
+  there is no separate account ID, even though the username is often an email address. Reconfigure refuses a
+  different username for that reason.
+- **No Configure (options) form.** There is nothing to set: refresh timings follow Carrier's behaviour.
+- **One device per thermostat**, not one service device: each Carrier system is real equipment with its own model
+  and firmware.
+- **Devices are never removed automatically.** Carrier sometimes leaves a system out of a refresh; removing its
+  device would take the electricity meter's lifetime total and history with it. Instead `async_remove_config_entry_device`
+  lets the user delete a device once Carrier no longer lists it.
+- **Requests are carrier_api's.** Timeouts, TLS and redirects are set by carrier_api and gql (HTTPS and a secure
+  websocket with certificate checks, fixed addresses), not by the integration.
+- **A change shows its value for 5 minutes, without an immediate refresh.** Carrier's cloud keeps serving the old
+  value for minutes after a change, so a refresh straight away would only fetch stale data; the websocket confirms
+  the change instead. A change that partly fails does refresh straight away.
+- **Setpoint bounds, ID shape checks and extra locking were considered and left out**: Carrier refuses an invalid
+  change itself, IDs come only from Carrier's own replies, and Home Assistant runs the integration on one event loop.
+- **Tests use stand-ins for Home Assistant**, not pytest-homeassistant-custom-component, until that package has a
+  release for Home Assistant 2026.11 (see [tests/README.md](../tests/README.md)).
+
+## Testing
+
+Every check is one script, `scripts/check.sh`, the same one both CI systems run:
 
 ```sh
-pip install -r tests/requirements.txt
-python3 tests/test_integration.py
-python3 tests/test_energy_soak.py
+uv venv -p 3.14 .venv && source .venv/bin/activate
+scripts/check.sh          # ruff, every test, and the zip
 ```
 
-- `test_integration.py` runs the whole integration against stand-ins for Home Assistant (`stubs.py`) and
-  recorded Carrier data (`fixtures/`, from carrier_api's test suite): the refresh and re-sign-in, reauth, websocket
-  messages, every control, the sensors, the setup forms, diagnostics, log redaction, and that the manifest version matches the newest changelog
-  entry. Nothing touches Carrier's cloud.
-- `test_energy_soak.py` plays years of a thermostat hour by hour (restarts, crashes, outages of up to 20 months, bad
-  readings, Carrier's New Year quirks) and checks the electricity meter ends within a few kWh of Carrier's figures.
-  `python3 tests/test_energy_soak.py 30 6` is the full check before releasing a meter change.
+- `tests/test_integration.py` runs the whole integration against stand-ins for Home Assistant (`tests/stubs.py`) and
+  recorded Carrier data (`tests/fixtures/`, from carrier_api's test suite): refresh and re-sign-in, reauth and
+  Reconfigure, websocket messages, every control, the sensors, new systems and zones, diagnostics, log redaction,
+  translations and icons. Nothing touches Carrier's cloud.
+- `tests/test_energy_soak.py` plays years of a thermostat hour by hour (restarts, crashes, outages of up to 20 months,
+  bad readings, Carrier's New Year quirks) and checks the electricity meter ends within a few kWh of Carrier's
+  figures. `SOAK_YEARS=30 SOAK_SEEDS=6 scripts/check.sh test` is the full check before releasing a meter change.
+- `tests/test_release.py` checks the release scripts and the workflows.
 
-Gitea's runner runs the integration tests, a 3-year simulation, `ruff`, `tests/test_release.py` and the zip build on every
-push; GitHub adds Home Assistant's `hassfest` and the Marketplace's checks. The file table below says which file does what.
-
-GitHub's workflows pin every action to a commit, with its version in a comment, and give each job only the access it
-needs. To update an action, look up the new version's commit (`git ls-remote https://github.com/actions/checkout
-refs/tags/v7.0.1`) and change both the commit and the comment.
-
-## Tests and releases: the files
+## Test and release files
 
 Gitea is the main copy of this repository; it push-mirrors to GitHub, the public copy people install from.
 
 | File | What it does |
 |---|---|
-| `.gitea/workflows/test.yml` | Runs every check on each push to Gitea (lint, the tests and building the zip, on Python 3.14), with no actions downloaded from GitHub |
-| `.gitea/workflows/release.yml` | Publishes a release on Gitea (Run workflow button, or a pushed version tag); its tag then reaches GitHub through the push mirror |
-| `.github/workflows/release.yml` | After any push from Gitea's mirror (or from its Run workflow button), publishes every version tag GitHub has no release for yet, with the same files, title and notes as Gitea's: the copy the Marketplace installs from |
-| `.github/workflows/ci.yml` | GitHub's checks on every push: lint, the tests and Home Assistant's `hassfest` (which comes from GitHub, so it runs only there) |
-| `.github/workflows/validate.yml` | The Marketplace's own checks (the HACS action), which its catalog requires; GitHub only, for the same reason |
-| `scripts/release_notes.py` | Shared by both release workflows: checks the version, gives the release's title, writes the notes (install steps with the zip's address on GitHub, then the changelog section) |
+| `scripts/check.sh` | Every check: ruff (from `requirements-ci.txt`, pinned by hash), the tests (`requirements_test.txt`), and building and checking the zip |
+| `scripts/versions.py` | What a date version and its tag look like, and how versions compare (number by number) |
+| `scripts/release_notes.py` | Checks the tag against `manifest.json` and `CHANGELOG.md`, gives the release's title, writes the notes |
 | `scripts/build_package.py` | Builds `dist/carrier_infinity.zip`, the same bytes every time, and checks it with `check_package.py` |
-| `scripts/check_package.py` | Checks the zip the way it gets installed: one `carrier_infinity/` folder, a manifest for that domain at the repository's version, the icon, exactly the integration's files |
-| `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads its files, through Gitea's API (standard library only) |
-| `scripts/plan_github_releases.py` | Used by the GitHub release workflow: lists the version tags GitHub has no published release for yet, oldest first, and which one becomes "Latest" (standard library only) |
-| `tests/test_release.py` | Tests all five scripts, publishing against a fake Gitea server |
+| `scripts/check_package.py` | Checks the zip the way it gets installed: one `carrier_infinity/` folder, the manifest at the repository's version, both brand icons at their sizes, the licence, exactly the integration's files |
+| `scripts/publish_gitea_release.py` | Creates or updates the Gitea release and uploads its zip, through Gitea's API |
+| `scripts/plan_github_releases.py` | Lists the version tags GitHub has no published release for yet, oldest first, and which becomes "Latest" |
+| `scripts/publish_github_release.sh` | Publishes one release on GitHub with `gh` |
+| `.gitea/workflows/test.yml` | Every push and pull request on Gitea: `scripts/check.sh`, in a pinned Python image, no actions |
+| `.gitea/workflows/release.yml` | A pushed version tag (or Run workflow): checks the tag, runs every check, publishes on Gitea |
+| `.github/workflows/ci.yml` | Every push, pull request and Monday: lint, hassfest, tests and the zip |
+| `.github/workflows/validate.yml` | The Marketplace's own checks (the HACS action), daily |
+| `.github/workflows/release.yml` | Every mirror push: publishes each version tag GitHub has no release for, with the same files, title and notes as Gitea |
+| `tests/test_release.py` | Tests all of the scripts (publishing against a fake Gitea server), and that every workflow turns telemetry off, runs bash and pins what it uses |
+
+Actions are pinned by commit, with the version in a comment; the Gitea image by digest. To update a pin, look up the
+new commit (`git ls-remote https://github.com/actions/checkout refs/tags/v7.0.1`), digest or hashes, and replace
+every occurrence (`grep -rn` the old value).

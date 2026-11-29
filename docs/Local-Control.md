@@ -32,6 +32,6 @@ firmware it supports before buying hardware.
 ## Living with the cloud
 
 - Your Carrier password is stored by Home Assistant and kept out of the logs, and only Carrier's servers are
-  contacted. See [Privacy and Security](Privacy-and-Security.md).
+  contacted. See [Privacy](Privacy.md).
 - When Carrier's cloud is unreachable, the entities show as unavailable, and everything comes back on its own when
   it's reachable again. The thermostat keeps running its own schedule meanwhile.

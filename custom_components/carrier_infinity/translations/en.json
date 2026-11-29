@@ -7,6 +7,10 @@
         "data": {
           "username": "Username",
           "password": "Password"
+        },
+        "data_description": {
+          "username": "The username you sign in to the Carrier app with (often your email address).",
+          "password": "Your Carrier app password. Home Assistant checks it with Carrier before saving."
         }
       },
       "reauth_confirm": {
@@ -14,16 +18,34 @@
         "description": "Carrier no longer accepts the saved password for {username}. Enter the current password from the Carrier app.",
         "data": {
           "password": "Password"
+        },
+        "data_description": {
+          "password": "Your current Carrier app password."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the Carrier sign-in",
+        "description": "Update the saved password, or how the username is written. It has to stay the same Carrier account.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The username you sign in to the Carrier app with. A different account has to be added as a new entry.",
+          "password": "Your current Carrier app password. Home Assistant checks it with Carrier before saving."
         }
       }
     },
     "error": {
       "invalid_auth": "Invalid username or password.",
-      "cannot_connect": "Could not reach the Carrier cloud."
+      "cannot_connect": "Could not reach the Carrier cloud.",
+      "unknown": "Something unexpected went wrong. Try again, and check the Home Assistant log if it keeps happening."
     },
     "abort": {
       "already_configured": "This Carrier account is already set up.",
-      "reauth_successful": "Password updated. Carrier Infinity is reconnecting."
+      "reauth_successful": "Password updated. Carrier Infinity is reconnecting.",
+      "reconfigure_successful": "Sign-in updated. Carrier Infinity is reconnecting.",
+      "wrong_account": "That is a different Carrier account. To use it, add it as a new entry instead."
     }
   },
   "entity": {
@@ -51,6 +73,26 @@
       "electricity": {
         "name": "Electricity"
       }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Carrier rejected the saved password."
+    },
+    "cloud_unreachable": {
+      "message": "Could not reach the Carrier cloud: {error}"
+    },
+    "update_failed": {
+      "message": "Carrier cloud error: {error}"
+    },
+    "change_rejected": {
+      "message": "The Carrier cloud rejected the change: {error}"
+    },
+    "activity_unknown": {
+      "message": "The zone's current activity isn't known yet. Try again shortly."
+    },
+    "no_manual_activity": {
+      "message": "This zone has no manual activity to hold."
     }
   }
 }

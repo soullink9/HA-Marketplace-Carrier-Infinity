@@ -1,0 +1,17 @@
+{
+  "entity": {
+    "climate": {
+      "zone": {
+        "default": "mdi:thermostat"
+      }
+    },
+    "sensor": {
+      "outdoor_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "electricity": {
+        "default": "mdi:lightning-bolt"
+      }
+    }
+  }
+}

@@ -17,7 +17,13 @@ That account is already added. One entry covers every thermostat on the account.
 ## "Reconfiguration required" / "Carrier password changed"
 
 Carrier stopped accepting the saved password (you changed it in the Carrier app, for example). Open the notice and
-enter the current password. Updates stop until you do, so a wrong password can't lock the account.
+enter the current password. Updates stop until you do, so a wrong password can't lock the account. If you know the
+password is about to change, use **Reconfigure** on the integration's menu instead.
+
+## "Something unexpected went wrong"
+
+The sign-in check hit an error the integration doesn't recognise. Try again; if it keeps happening, the Home
+Assistant log has the details (your password is blanked out of it), and an issue with that log helps.
 
 ## Changes from the wall or the app are slow to show
 
@@ -29,20 +35,23 @@ meanwhile. Turn on debug logging (below) to see "Carrier websocket dropped" mess
 
 For 5 minutes after a change, Home Assistant shows the value it sent, because Carrier's cloud keeps reporting the old
 one for a while. If the cloud still reports the old value after that, Carrier didn't apply the change: check the
-thermostat, and the log for **Carrier cloud rejected the change**.
+thermostat, and the log for **The Carrier cloud rejected the change**.
 
 ## Everything is unavailable
 
 - **The thermostat is offline with Carrier.** Check it's connected (the Carrier app shows the same).
-- **Carrier's cloud is down.** The log shows **Carrier cloud error**. It recovers on its own.
+- **Carrier's cloud is down.** The log shows **Could not reach the Carrier cloud** or **Carrier cloud error**. It
+  recovers on its own; the next try comes a minute later.
 - **Carrier started sending something new** (a new preset or fan speed, for example) that the library can't read yet.
   The log shows **Carrier cloud error** with a `KeyError` or `ValueError`. This needs a newer
   [carrier_api](https://github.com/dahlb/carrier_api); please [open an issue](https://github.com/soullink9/HA-Marketplace-Carrier-Infinity/issues/new/choose).
 
 ## One zone is unavailable, or a zone is missing
 
-Carrier no longer reports that zone, or you added zones. Reload the integration (**Settings → Devices & services →
-Carrier Infinity (Cloud) → ⋮ → Reload**). Zones are read when the integration starts.
+A zone Carrier no longer reports is unavailable. A new zone (or a thermostat added to the account) gets its entities
+at the next update, within 5 minutes; reload the integration (**Settings → Devices & services → Carrier Infinity
+(Cloud) → ⋮ → Reload**) to see it sooner. A thermostat that's no longer on the account can be deleted from its device
+page.
 
 ## A mode is missing
 
@@ -54,7 +63,7 @@ Only the modes your equipment supports are offered. Heat/Cool needs both heating
 - It updates in steps, as Carrier updates its own figures.
 - Around New Year it may wait a few days for Carrier to publish last year's final total.
 
-[Electricity Meter](Electricity-Meter.md) explains all three.
+[How the Numbers Work](How-the-Numbers-Work.md#the-electricity-meter) explains all three.
 
 ## Debug logging
 
@@ -63,7 +72,7 @@ download the log. The password and Carrier's tokens are kept out of it, but it c
 number, so check it before posting.
 
 **Download diagnostics** on the integration's page gives everything Carrier reports for your systems, with your
-username, password and tokens redacted. Attach it to an issue alongside the log.
+username, password, tokens and serial numbers redacted. Attach it to an issue alongside the log.
 
 ## Still stuck
 
