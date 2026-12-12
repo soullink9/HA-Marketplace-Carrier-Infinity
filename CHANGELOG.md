@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026.12.12
+
+Dependency update. Nothing changes in how the integration works, apart from the fixes carrier-api brings.
+
+- **carrier-api 3.12.5** (was 3.12.0). An unrecognised message from Carrier no longer writes its raw contents, which
+  can include the Carrier username, to Home Assistant's error log; only its type goes there, and the rest stays at
+  debug level. When Carrier throttles sign-ins, the saved session is kept and tried again later instead of falling
+  back to a password sign-in in the same window, which could make the throttling worse. Reminder notices from the
+  thermostat (such as "Change humidifier pad") are skipped quietly instead of logged as unknown.
+
+### Repository
+
+- ruff 0.17.7 (was 0.17.6), pinned by the hash of every wheel. It now escapes file paths and messages in its GitHub
+  Actions output, so a crafted file name can't inject a workflow command.
+- The Gitea jobs' `python:3.14-trixie` image moves to its current digest (Python 3.14.11 and Debian's latest security
+  updates).
+- Checked and already current: actions/checkout v7.0.1, actions/setup-python v7.1.0, hassfest 2026.11.0, the HACS
+  action's main. No published advisories for carrier-api or the packages it pulls in (aiohttp, gql, deepmerge).
+- Checked against Home Assistant 2026.12.2: the integration imports cleanly and every Home Assistant API it uses is
+  still there and not deprecated, so it still asks for 2026.11.0. The tests stay plain scripts:
+  pytest-homeassistant-custom-component still has no release for Home Assistant 2026.11 or 2026.12.
+
 ## 2026.11.29
 
 Versions are now the release date. This release brings the project in line with how all of soullink9's Home Assistant
