@@ -68,7 +68,7 @@ jobs:
         id: notes
         run: python3 scripts/release_notes.py "$TAG" "$PUBLIC_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
 
-      - name: Lint, every test, and build and check carrier_infinity.zip
+      - name: Lint, type check, every test with coverage, and build and check carrier_infinity.zip
         run: scripts/check.sh
 
       - name: Publish on Gitea

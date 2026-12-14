@@ -16,15 +16,19 @@ scripts/check.sh
 
 ```sh
 python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt   # ruff, pinned by hash
-python -m pip install -r requirements_test.txt                                         # carrier-api
 ruff check && ruff format --check
-python3 tests/test_integration.py
-python3 tests/test_energy_soak.py 3 2
+python -m pip install --no-deps --only-binary=:all: -r requirements-typing.txt     # mypy, Home Assistant's types
+(cd custom_components && mypy --config-file ../pyproject.toml -p carrier_infinity)  # strict typing
+python -m pip install -r requirements_test.txt                                         # carrier-api
+python3 scripts/check_coverage.py   # test_integration.py and test_energy_soak.py 3 2, with line coverage
 python3 tests/test_release.py
 python3 scripts/build_package.py
 ```
 
-`scripts/check.sh lint` and `scripts/check.sh test` run each half. Any change to the electricity meter (`sensor.py`)
+`scripts/check.sh lint`, `scripts/check.sh typing` and `scripts/check.sh test` run each part. The type check is
+`mypy --strict`, and the coverage check fails when the tests cover 95% of the integration's lines or less, or miss
+any line of `config_flow.py` (Home Assistant's quality scale asks for both; see
+[docs/Development.md](docs/Development.md#quality-scale-and-trade-offs)). Any change to the electricity meter (`sensor.py`)
 or the coordinator gets the full simulation before it ships: `SOAK_YEARS=30 SOAK_SEEDS=6 scripts/check.sh test`.
 Home Assistant's `hassfest` and the Marketplace's HACS action run only on GitHub, after a push.
 
@@ -39,7 +43,11 @@ Home Assistant's `hassfest` and the Marketplace's HACS action run only on GitHub
   they describe.
 - **Tests green, behaviour kept.** Every bug fix adds the situation that caused it as a test.
 - **No new dependencies without approval** (integration requirements, test packages, CI tools, actions). The only
-  requirement is carrier-api, pinned exactly in `manifest.json` and `requirements_test.txt`.
+  requirement is carrier-api, pinned exactly in `manifest.json`, `requirements_test.txt` and
+  `requirements-typing.txt`.
+- **Fully typed.** Every function has type hints and `mypy --strict` passes; use `CarrierConfigEntry` for the entry.
+- **Quality scale kept.** A change that affects a rule updates
+  [quality_scale.yaml](custom_components/carrier_infinity/quality_scale.yaml).
 - **All cloud traffic goes through carrier_api.** The integration never builds its own requests to Carrier.
 - **Validate Carrier's data.** Readings go through `helpers.finite`: anything that isn't a finite number counts as
   missing, and one bad reading never fails a whole update.
@@ -128,8 +136,10 @@ A change that touches only documentation (README, `docs/`, this page and the oth
 `docs:` commit on `main`, with no version and no tag.
 
 **Pinning:** GitHub actions are pinned by commit SHA (version in a comment), the Gitea image by digest, ruff by
-version and wheel hashes in `requirements-ci.txt`. To update one, look up the new SHA (`git ls-remote`), digest or
-hashes (`https://pypi.org/pypi/ruff/<version>/json`), replace every occurrence, and ship it as a release.
+version and wheel hashes in `requirements-ci.txt`, and the type check's packages by exact version in
+`requirements-typing.txt` (the file says how to regenerate it for a new Home Assistant). To update one, look up the
+new SHA (`git ls-remote`), digest or hashes (`https://pypi.org/pypi/ruff/<version>/json`), replace every occurrence,
+and ship it as a release.
 
 **No telemetry:** every workflow sets `GH_TELEMETRY=false` and `DO_NOT_TRACK=1` in its top-level `env`
 (`tests/test_release.py` checks it). Check any new tool, action or dependency for telemetry and turn it off; see

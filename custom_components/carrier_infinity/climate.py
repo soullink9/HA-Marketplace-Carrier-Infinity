@@ -42,8 +42,9 @@ from .coordinator import CarrierConfigEntry, CarrierCoordinator
 from .entity import CarrierEntity
 from .helpers import finite
 
-# The coordinator does all the fetching, so entities never queue behind each other for updates.
-PARALLEL_UPDATES = 0
+# Changes go to Carrier one at a time: the coordinator does all the fetching, so this only queues actions (a scene
+# setting several zones sends them in turn rather than all at once, which Carrier's cloud may throttle).
+PARALLEL_UPDATES = 1
 
 # Carrier system mode -> Home Assistant HVAC mode.
 MODES = {
@@ -122,32 +123,53 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     # Carrier splits a zone in two: its configuration (activities, setpoints, schedule, hold) and its
     # status (temperature, humidity, what it is doing right now).
 
-    @property
-    def _config_zone(self) -> ConfigZone | None:
-        """This zone's configuration."""
+    def _find_config_zone(self) -> ConfigZone | None:
+        """This zone's configuration, or None if Carrier no longer lists the zone."""
         return next((z for z in self._system.config.zones if z.api_id == self._zone_id), None)
 
-    @property
-    def _status_zone(self) -> StatusZone | None:
-        """This zone's live status."""
+    def _find_status_zone(self) -> StatusZone | None:
+        """This zone's live status, or None if Carrier no longer lists the zone."""
         return next((z for z in self._system.status.zones if z.api_id == self._zone_id), None)
 
-    def _shown(self, name: str, actual: Any, zone: bool = True) -> Any:
+    @property
+    def _config_zone(self) -> ConfigZone:
+        """This zone's configuration.
+
+        Home Assistant only reads the zone's state, and only runs its actions, while the entity is available, and
+        `available` is false whenever Carrier doesn't list the zone. So a missing zone here is a bug, not bad data.
+        """
+        if (zone := self._find_config_zone()) is None:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="zone_missing")
+        return zone
+
+    @property
+    def _status_zone(self) -> StatusZone:
+        """This zone's live status (present whenever the entity is available; see _config_zone)."""
+        if (zone := self._find_status_zone()) is None:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="zone_missing")
+        return zone
+
+    def _shown[T](self, name: str, actual: T, zone: bool = True) -> T:
         """The value to display for a field: a value Home Assistant just wrote, else Carrier's."""
         key = (self._serial, self._zone_id if zone else None, name)  # the mode is system-wide: no zone
         return self.coordinator.shown(key, actual)
 
     @property
+    def _activity_type(self) -> ActivityTypes:
+        """The activity the zone is running (or was just set to from Home Assistant)."""
+        return ActivityTypes(self._shown("preset", self._status_zone.current_status_activity_type.value))
+
+    @property
     def _activity(self) -> ConfigZoneActivity | StatusZone:
         """The activity the zone is running. Its setpoints come from the configuration, which Carrier
         updates sooner than the status after a change; the status is the fallback."""
-        activity = self._config_zone.find_activity(ActivityTypes(self.preset_mode))
+        activity = self._config_zone.find_activity(self._activity_type)
         return activity or self._status_zone
 
     @property
     def available(self) -> bool:
         """Unavailable if Carrier stops reporting this zone (for example after re-zoning)."""
-        return super().available and self._config_zone is not None and self._status_zone is not None
+        return super().available and self._find_config_zone() is not None and self._find_status_zone() is not None
 
     # --- state shown in Home Assistant -------------------------------------------------------------
 
@@ -176,6 +198,7 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     @property
     def hvac_mode(self) -> HVACMode | None:
         """The system mode (shared by all zones); None if Carrier reports one we don't know."""
+        actual: HVACMode | None
         try:
             actual = MODES[SystemModes(self._system.config.mode)]
         except KeyError, ValueError:
@@ -197,12 +220,14 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     @property
     def _heat(self) -> float | None:
         """Heat setpoint of the running activity."""
-        return self._shown("heat", self._activity.heat_set_point)
+        setpoint: float | None = self._activity.heat_set_point  # None when Carrier sends none
+        return self._shown("heat", setpoint)
 
     @property
     def _cool(self) -> float | None:
         """Cool setpoint of the running activity."""
-        return self._shown("cool", self._activity.cool_set_point)
+        setpoint: float | None = self._activity.cool_set_point  # None when Carrier sends none
+        return self._shown("cool", setpoint)
 
     @property
     def native_target_temperature(self) -> float | None:
@@ -231,7 +256,7 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     @property
     def preset_mode(self) -> str | None:
         """The running activity (home, away, sleep, wake, manual or vacation)."""
-        return self._shown("preset", self._status_zone.current_status_activity_type.value)
+        return self._activity_type.value
 
     # --- changes from Home Assistant ---------------------------------------------------------------
 
@@ -279,7 +304,7 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Change the fan speed of the activity the zone is running."""
         fan = next(k for k, v in FANS.items() if v == fan_mode)
-        activity = self._config_zone.find_activity(ActivityTypes(self.preset_mode))
+        activity = self._config_zone.find_activity(self._activity_type)
         if activity is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="activity_unknown")
         await self._run(

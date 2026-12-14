@@ -51,11 +51,11 @@ The other pages here cover everything else:
 
 | Page | What's in it |
 |---|---|
-| [Installation](docs/Installation.md) | What it needs, installing, signing in, password changes, updating and removing. |
+| [Installation](docs/Installation.md) | What it needs, supported devices, installing, signing in, password changes, updating and removing. |
 | [Entities](docs/Entities.md) | Every entity, with its entity ID, units, and what each control does on your system. |
-| [Dashboards and Automations](docs/Dashboards-and-Automations.md) | Ready-made cards and automation examples. |
+| [Dashboards and Automations](docs/Dashboards-and-Automations.md) | What people use it for, ready-made cards and automation examples. |
 | [How the Numbers Work](docs/How-the-Numbers-Work.md) | Where each value comes from, how quickly it updates, and how the lifetime electricity total is counted. |
-| [Troubleshooting](docs/Troubleshooting.md) | Slow updates, unavailable entities, debug logs and diagnostics. |
+| [Troubleshooting](docs/Troubleshooting.md) | Slow updates, unavailable entities, known limitations, debug logs and diagnostics. |
 | [Privacy](docs/Privacy.md) | Every request it sends, telemetry (none), and how your password is kept. |
 | [Local Control](docs/Local-Control.md) | Why this uses Carrier's cloud, and the local options that exist. |
 | [Development](docs/Development.md) | How it works inside, the file map, and the tests. |

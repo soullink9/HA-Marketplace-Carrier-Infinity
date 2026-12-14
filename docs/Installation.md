@@ -1,8 +1,22 @@
 # Installation
 
 **Needs:** Home Assistant 2026.11 or newer, internet access to Carrier's cloud (`*.infinity.iot.carrier.com`; see
-[Privacy](Privacy.md)), and a Carrier account that works in the Carrier app (the same username and password). Built
-and tested with an Infinity Touch (SYSTXCCITC01-C); other thermostats that work in the Carrier app should work too.
+[Privacy](Privacy.md)), and a Carrier account that works in the Carrier app (the same username and password). Which
+thermostats work is listed under [Supported devices](#supported-devices).
+
+## Supported devices
+
+| Equipment | Works? |
+|---|---|
+| Carrier Infinity thermostats that you can control in the Carrier app (Infinity Touch, Infinity System Control) | Yes. Built and tested with an Infinity Touch (SYSTXCCITC01-C) |
+| Every zone of a zoned Infinity system | Yes, a thermostat for each zone |
+| Several thermostats on one Carrier account | Yes, a device for each |
+| Bryant Evolution thermostats | Not tried. [carrier_api](https://github.com/dahlb/carrier_api) supports them, so a Bryant account may work too |
+| Carrier Côr, Edge or other non-Infinity thermostats | No: they use a different service |
+| Infinity thermostats that aren't connected to Carrier's cloud | No: see [Local Control](Local-Control.md) |
+
+Which modes a thermostat offers (heat, cool, heat/cool, fan only) follows the equipment it controls, as
+[Entities](Entities.md) explains.
 
 ## From the Marketplace
 

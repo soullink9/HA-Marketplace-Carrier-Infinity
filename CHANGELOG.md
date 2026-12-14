@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026.12.13
+
+The integration now meets the **Platinum** tier of Home Assistant's integration quality scale, the highest. Almost
+nothing changes in how it works.
+
+- **Changes from Home Assistant go to Carrier one at a time.** A scene or automation that changes several zones
+  sends them in turn instead of all at once, so Carrier's cloud is less likely to throttle them. Each zone still
+  shows its new value straight away.
+- **New docs:** which thermostats are supported ([Installation](docs/Installation.md#supported-devices)), known
+  limitations ([Troubleshooting](docs/Troubleshooting.md#known-limitations)) and what people use it for
+  ([Dashboards and Automations](docs/Dashboards-and-Automations.md#what-people-use-it-for)).
+
+### Repository
+
+- `custom_components/carrier_infinity/quality_scale.yaml` tracks every quality scale rule (done, or exempt and why),
+  in the format core integrations use, and `manifest.json` declares `"quality_scale": "platinum"`. A test checks the
+  file lists every rule and that the declared tier's rules are all met.
+- Strict typing: the code passes `mypy --strict` against Home Assistant 2026.12.2's type hints. A zone Carrier stops
+  listing is now handled explicitly (the entity was already unavailable then). New CI step `scripts/check.sh typing`
+  with `requirements-typing.txt` (mypy 2.4.1 and Home Assistant's packages, pinned exactly, installed only for their
+  types); a new `typing` job in GitHub's CI.
+- Test coverage: 98.5% of the integration's lines and all of `config_flow.py`, measured by the new
+  `scripts/check_coverage.py` (standard library only), which fails at 95% or below. New tests cover setup and unload,
+  the websocket's reconnects and back-off, every climate edge case, and each form recovering after an error.
+- The `Carrier_Firmware/` folder is no longer tracked (it stays ignored by `.gitignore`), so firmware files are not
+  part of the repository from this release on.
+- pytest-homeassistant-custom-component's newest release (0.13.375, Home Assistant 2026.10.4) fails to load on Home
+  Assistant 2026.12, so the tests stay plain scripts for now.
+
 ## 2026.12.12
 
 Dependency update. Nothing changes in how the integration works, apart from the fixes carrier-api brings.

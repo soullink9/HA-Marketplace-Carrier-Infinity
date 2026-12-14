@@ -1,5 +1,6 @@
 # Checks every push and pull request, weekly (to catch Home Assistant changes), and on demand: lint, Home Assistant's
-# hassfest, and every test with the zip build (scripts/check.sh, the same script Gitea's runner uses).
+# hassfest, the type check, and every test with coverage and the zip build (scripts/check.sh, the same script
+# Gitea's runner uses).
 #
 # It runs on pull requests, so it gets the code with plain git instead of actions/checkout: on a pull request to a
 # public repository, checkout sends GitHub a report that can't be switched off (see docs/Privacy.md, Telemetry).
@@ -50,8 +51,21 @@ jobs:
           git checkout -q FETCH_HEAD
       - uses: home-assistant/actions/hassfest@07f46fd2e19967768b5fd3000f91f857452b767c # 2026.11.0
 
+  typing:
+    name: Type check (mypy --strict)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        run: |
+          git init -q . && git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: scripts/check.sh typing
+
   tests:
-    name: Tests (integration, 3-year electricity simulation, release scripts) and the zip
+    name: Tests with coverage (integration, 3-year electricity simulation, release scripts) and the zip
     runs-on: ubuntu-latest
     steps:
       - name: Get the code

@@ -65,6 +65,24 @@ Only the modes your equipment supports are offered. Heat/Cool needs both heating
 
 [How the Numbers Work](How-the-Numbers-Work.md#the-electricity-meter) explains all three.
 
+## Known limitations
+
+- **It needs Carrier's cloud.** When your internet connection or Carrier's cloud is down, the entities are
+  unavailable and changes can't be sent. The thermostat itself keeps running its schedule.
+- **Carrier's private API can change.** Carrier doesn't publish it, so a change on their side can stop the integration
+  until [carrier_api](https://github.com/dahlb/carrier_api) catches up.
+- **Changes take a few minutes to settle in Carrier's cloud.** Home Assistant shows what you set straight away; see
+  [A change from Home Assistant seems to undo itself](#a-change-from-home-assistant-seems-to-undo-itself).
+- **The system mode is shared by every zone.** Changing it on one zone changes it on all of them, as at the wall.
+- **Setting a temperature holds the zone's manual activity indefinitely**, as at the wall. Choose **Resume schedule**
+  to return to the schedule.
+- **No schedule editing, humidifier, ventilator or dehumidify controls, and no gas usage.** The integration shows what
+  carrier_api reads reliably: zone controls, outdoor temperature and electricity.
+- **The electricity meter starts at this year's usage so far** and only knows what Carrier reports per year (see
+  [The electricity meter looks wrong](#the-electricity-meter-looks-wrong)).
+- **A thermostat removed from your Carrier account isn't removed automatically.** Delete its device yourself (see
+  [Installation](Installation.md#removing)).
+
 ## Debug logging
 
 On the integration's page choose **Enable debug logging**, reproduce the problem, then **Disable debug logging** to

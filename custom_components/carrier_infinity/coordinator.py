@@ -38,6 +38,9 @@ _LOGGER = logging.getLogger(__name__)
 # A config entry whose runtime_data is our coordinator (set in __init__.async_setup_entry).
 type CarrierConfigEntry = ConfigEntry[CarrierCoordinator]
 
+# Which value Home Assistant just wrote: (system serial, zone id or None for system-wide fields, field name).
+type ExpectKey = tuple[str, str | None, str]
+
 
 # Keys whose values are secrets, wherever they appear in a log line (JSON, a Python dict, a query string).
 _SECRET_KEYS = r"password|access_?token|refresh_?token|id_?token|token"
@@ -121,22 +124,26 @@ class CarrierCoordinator(DataUpdateCoordinator[dict[str, System]]):
         )
         # Applies websocket messages to the System objects; given the systems after each full load.
         self.updater = WebsocketDataUpdater([])
-        # (serial, zone id or None, field) -> (value we wrote, monotonic time it stops overriding).
-        self._expected: dict[tuple, tuple[Any, float]] = {}
+        # ExpectKey -> (value we wrote, monotonic time it stops overriding).
+        self._expected: dict[ExpectKey, tuple[Any, float]] = {}
 
     # --- values just written by Home Assistant ----------------------------------------------------
 
-    def expect(self, key: tuple, value: Any) -> None:
+    def expect(self, key: ExpectKey, value: Any) -> None:
         """Remember a value Home Assistant just wrote, so it is shown instead of the cloud's stale one."""
         self._expected[key] = (value, monotonic() + EXPECT_SECONDS)
 
-    def shown(self, key: tuple, actual: Any) -> Any:
-        """Return the value to display: a recent write if there is one, otherwise what Carrier reports."""
+    def shown[T](self, key: ExpectKey, actual: T) -> T:
+        """Return the value to display: a recent write if there is one, otherwise what Carrier reports.
+
+        A written value has the same type as Carrier's for that field (the entity converts it before `expect()`).
+        """
         hit = self._expected.get(key)
         if hit is None or monotonic() > hit[1]:
             self._expected.pop(key, None)  # expired (or never set): the cloud is authoritative again
             return actual
-        return hit[0]
+        written: T = hit[0]
+        return written
 
     # --- full refresh ------------------------------------------------------------------------------
 
@@ -211,6 +218,11 @@ class CarrierCoordinator(DataUpdateCoordinator[dict[str, System]]):
         socket keeps failing it backs off from RECONNECT_FIRST up to RECONNECT_MAX seconds.
         """
         socket = self.api.api_websocket  # created by carrier_api when it signed in (first refresh)
+        if socket is None:
+            # Can't happen after a successful first refresh; if carrier_api ever changes that, the full refresh
+            # every FULL_REFRESH still keeps the entities current, just without pushed changes.
+            _LOGGER.debug("Carrier websocket not available after sign-in; relying on the full refresh")
+            return
         socket.callback_add(self._on_message)
         delay = RECONNECT_FIRST
         while True:

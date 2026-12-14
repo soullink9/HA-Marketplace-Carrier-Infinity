@@ -27,3 +27,9 @@ combine-as-imports = true
 "tests/stubs.py" = ["D1", "E402", "E702", "E731", "C408"]
 "tests/test_*.py" = ["D101", "D102", "D103", "D105", "D107", "E402", "E731", "E741", "C408", "SIM102", "SIM105", "SIM113"]
 "tests/fake_*.py" = ["D1", "E402"]
+
+[tool.mypy]
+# quality scale: strict-typing. Run by scripts/check.sh typing, from custom_components/ (mypy -p carrier_infinity).
+python_version = "3.14"
+strict = true
+warn_unreachable = true

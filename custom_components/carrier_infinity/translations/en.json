@@ -93,6 +93,9 @@
     },
     "no_manual_activity": {
       "message": "This zone has no manual activity to hold."
+    },
+    "zone_missing": {
+      "message": "Carrier no longer lists this zone."
     }
   }
 }

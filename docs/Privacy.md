@@ -24,6 +24,7 @@ telemetry and have it turned off where it's on by default. Every workflow sets `
 | GitHub CLI (`gh`), used by GitHub's release workflow | Telemetry on by default; turned off with `GH_TELEMETRY` and `DO_NOT_TRACK` |
 | `actions/checkout` on pull requests to a public repository | Sends GitHub a report with no switch to turn it off; the workflows that run on pull requests get the code with plain `git` instead |
 | hassfest, the Marketplace's HACS action, `actions/setup-python`, ruff | Checked: no telemetry |
+| mypy, and Home Assistant installed only for its type hints (the type check) | Checked: mypy has no telemetry, and Home Assistant is never run |
 | carrier_api and the libraries it uses (gql, aiohttp) | Checked: no telemetry; they contact only Carrier's servers above |
 | pip installing from PyPI | Its User-Agent (operating system, Python version) feeds PyPI's public download statistics. That is PyPI's own server log, not code in this repository, and can't be switched off |
 

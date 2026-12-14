@@ -90,7 +90,7 @@ jobs:
         run: python3 scripts/release_notes.py "$TAG" "$GITHUB_REPOSITORY" notes.md >> "$GITHUB_OUTPUT"
 
       # The asset keeps the same name in every release: .../releases/latest/download/carrier_infinity.zip relies on it.
-      - name: Lint, every test, and build and check carrier_infinity.zip
+      - name: Lint, type check, every test with coverage, and build and check carrier_infinity.zip
         run: scripts/check.sh
 
       - name: Publish

@@ -1,5 +1,5 @@
-# Runs every check on each push and pull request, on your own Gitea runner: lint, the tests, and building the
-# release zip (scripts/check.sh, the same script GitHub's CI runs).
+# Runs every check on each push and pull request, on your own Gitea runner: lint, the type check, the tests with
+# coverage, and building the release zip (scripts/check.sh, the same script GitHub's CI runs).
 #
 # It uses no actions: actions/checkout, setup-python and the like are downloaded from GitHub, so a GitHub outage
 # would stop every run. Instead the job runs in a plain Python image from Docker Hub, pinned by digest, and gets the
@@ -50,5 +50,5 @@ jobs:
           git init -q . && { git fetch -q --depth 1 "$repo" "$GITHUB_SHA" || git fetch -q --depth 1 "$repo" "$GITHUB_REF"; }
           git checkout -q FETCH_HEAD
 
-      - name: Lint, every test, and build and check carrier_infinity.zip
+      - name: Lint, type check, every test with coverage, and build and check carrier_infinity.zip
         run: scripts/check.sh

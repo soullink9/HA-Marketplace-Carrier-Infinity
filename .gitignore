@@ -4,6 +4,7 @@
 __pycache__/
 *.pyc
 .coverage
+.mypy_cache/
 # the release zip, built by scripts/build_package.py
 dist/
 Carrier_Firmware/

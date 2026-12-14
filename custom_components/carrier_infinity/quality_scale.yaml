@@ -1,0 +1,89 @@
+# Home Assistant's integration quality scale, rule by rule:
+# https://developers.home-assistant.io/docs/core/integration-quality-scale/
+# Same format as core integrations use. hassfest only checks this file for core integrations, so
+# tests/test_release.py checks it here: every rule listed once, a known status, and a comment on each exempt rule.
+# docs/Development.md ("Quality scale and trade-offs") explains the judgement calls.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: The integration registers no actions of its own; zones use the built-in climate actions.
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: The integration registers no actions of its own.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+  docs-conditions:
+    status: exempt
+    comment: The integration registers no conditions.
+  docs-triggers:
+    status: exempt
+    comment: The integration registers no triggers.
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: There is no Configure (options) form; the refresh timings follow Carrier's behaviour.
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery-update-info:
+    status: exempt
+    comment: A Carrier cloud account; there is nothing on the local network to discover.
+  discovery:
+    status: exempt
+    comment: A Carrier cloud account; there is nothing on the local network to discover.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices: done
+  entity-category:
+    status: exempt
+    comment: Every entity is a primary control or reading; none is a setting or a diagnostic.
+  entity-device-class: done
+  entity-disabled-by-default:
+    status: exempt
+    comment: No entity is noisy or rarely used (a thermostat per zone, outdoor temperature, electricity).
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues:
+    status: exempt
+    comment: The only problem a user can fix is a changed password, which the reauthentication flow handles.
+  stale-devices:
+    status: done
+    comment: Removed by the user once Carrier no longer lists the system, never automatically, because Carrier sometimes leaves a system out of one refresh and removing it would take the electricity meter's total with it.
+
+  # Platinum
+  async-dependency: done
+  inject-websession: done
+  strict-typing: done

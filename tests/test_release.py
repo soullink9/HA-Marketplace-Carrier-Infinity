@@ -470,6 +470,126 @@ def test_minimum_home_assistant():
         check(found and found[1] == short, f"{path} says Home Assistant {short} ({found and found[1]})")
 
 
+# Every rule of Home Assistant's integration quality scale, by tier, as hassfest lists them
+# (script/hassfest/quality_scale.py in Home Assistant core). Update when Home Assistant adds or retires a rule.
+QUALITY_SCALE = {
+    "bronze": [
+        "action-setup",
+        "appropriate-polling",
+        "brands",
+        "common-modules",
+        "config-flow-test-coverage",
+        "config-flow",
+        "dependency-transparency",
+        "docs-actions",
+        "docs-conditions",
+        "docs-high-level-description",
+        "docs-installation-instructions",
+        "docs-removal-instructions",
+        "docs-triggers",
+        "entity-event-setup",
+        "entity-unique-id",
+        "has-entity-name",
+        "runtime-data",
+        "test-before-configure",
+        "test-before-setup",
+        "unique-config-entry",
+    ],
+    "silver": [
+        "action-exceptions",
+        "config-entry-unloading",
+        "docs-configuration-parameters",
+        "docs-installation-parameters",
+        "entity-unavailable",
+        "integration-owner",
+        "log-when-unavailable",
+        "parallel-updates",
+        "reauthentication-flow",
+        "test-coverage",
+    ],
+    "gold": [
+        "devices",
+        "diagnostics",
+        "discovery-update-info",
+        "discovery",
+        "docs-data-update",
+        "docs-examples",
+        "docs-known-limitations",
+        "docs-supported-devices",
+        "docs-supported-functions",
+        "docs-troubleshooting",
+        "docs-use-cases",
+        "dynamic-devices",
+        "entity-category",
+        "entity-device-class",
+        "entity-disabled-by-default",
+        "entity-translations",
+        "exception-translations",
+        "icon-translations",
+        "reconfiguration-flow",
+        "repair-issues",
+        "stale-devices",
+    ],
+    "platinum": ["async-dependency", "inject-websession", "strict-typing"],
+}
+
+
+def read_quality_scale(path):
+    """The rules in quality_scale.yaml as {rule: (status, comment)}, plus any line it couldn't read.
+
+    The file keeps to two shapes, so a few lines of parsing do (the tests use only Python's standard library):
+    `  rule: status`, or `  rule:` followed by `    status: ...` and `    comment: ...` on one line each.
+    """
+    rules, unreadable, current = {}, [], None
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#") or line == "rules:":
+            continue
+        if match := re.fullmatch(r"  ([a-z-]+):(?: (\w+))?", line):
+            current = match[1]
+            if current in rules:
+                unreadable.append(f"{current} listed twice")
+            rules[current] = (match[2], None)
+        elif current and (match := re.fullmatch(r"    (status|comment): (.+)", line)):
+            status, comment = rules[current]
+            rules[current] = (match[2], comment) if match[1] == "status" else (status, match[2])
+        else:
+            unreadable.append(line)
+    return rules, unreadable
+
+
+def test_quality_scale():
+    """quality_scale.yaml names every rule once, with a known status, and says why each exempt rule doesn't apply."""
+    manifest = json.loads((ROOT / "custom_components" / DOMAIN / "manifest.json").read_text())
+    rules, unreadable = read_quality_scale(ROOT / "custom_components" / DOMAIN / "quality_scale.yaml")
+    check(not unreadable, f"quality_scale.yaml: every line is a rule, a status or a comment ({unreadable})")
+    every_rule = [rule for tier in QUALITY_SCALE.values() for rule in tier]
+    check(sorted(rules) == sorted(every_rule), f"quality_scale.yaml lists all {len(every_rule)} rules, and only those")
+    bad = [rule for rule, (status, _) in rules.items() if status not in ("done", "todo", "exempt")]
+    check(not bad, f"quality_scale.yaml: every status is done, todo or exempt ({bad})")
+    silent = [rule for rule, (status, comment) in rules.items() if status == "exempt" and not comment]
+    check(not silent, f"quality_scale.yaml: every exempt rule says why ({silent})")
+    typing = dict(
+        line.split("==", 1)
+        for line in (ROOT / "requirements-typing.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    library, version = manifest["requirements"][0].split("==")
+    check(typing.get(library) == version, f"requirements-typing.txt: {library} at manifest.json's version ({version})")
+    minimum = json.loads((ROOT / "hacs.json").read_text())["homeassistant"]
+    checked = typing.get("homeassistant", "0")
+    check(
+        [int(part) for part in checked.split(".")] >= [int(part) for part in minimum.split(".")],
+        f"requirements-typing.txt: type checks against Home Assistant {checked}, not older than hacs.json's {minimum}",
+    )
+    check("mypy" in typing, "requirements-typing.txt pins mypy")
+    declared = manifest.get("quality_scale")
+    if declared:
+        tiers = list(QUALITY_SCALE)
+        needed = [rule for tier in tiers[: tiers.index(declared) + 1] for rule in QUALITY_SCALE[tier]]
+        unmet = [rule for rule in needed if rules.get(rule, ("todo",))[0] == "todo"]
+        check(not unmet, f"manifest.json claims {declared}, and every rule up to it is done or exempt ({unmet})")
+
+
 if __name__ == "__main__":
     try:
         test_versions()
@@ -480,6 +600,7 @@ if __name__ == "__main__":
         test_no_telemetry()
         test_workflow_rules()
         test_minimum_home_assistant()
+        test_quality_scale()
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     print()

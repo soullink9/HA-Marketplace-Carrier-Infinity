@@ -16,6 +16,7 @@ custom_components/carrier_infinity/
   sensor.py        outdoor temperature and the lifetime electricity meter
   config_flow.py   sign-in, the password-changed form (reauth) and Reconfigure
   diagnostics.py   the "Download diagnostics" file, secrets and serial numbers redacted
+  quality_scale.yaml  Home Assistant's quality scale, rule by rule (done, or exempt and why)
   translations/en.json  form text, entity and preset names, error messages
   icons.json       the entities' icons, by translation key
   brand/           icon.png (256×256) and icon@2x.png (512×512); the source art is docs/images/icon.svg
@@ -81,7 +82,20 @@ onto Home Assistant, holds on the manual activity, showing just-written values) 
 
 ## Quality scale and trade-offs
 
-Home Assistant's integration quality scale is the checklist. What doesn't apply, and what was decided against:
+The integration meets the **Platinum** tier of Home Assistant's
+[integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/), and
+`manifest.json` says so. [quality_scale.yaml](../custom_components/carrier_infinity/quality_scale.yaml) lists every
+rule as done or exempt, with the reason for each exemption, in the same format core integrations use. hassfest only
+checks that file for core integrations, so `tests/test_release.py` checks it here, and fails if the manifest claims a
+tier whose rules aren't all met.
+
+- **Strict typing:** `mypy --strict` against Home Assistant's own type hints (`scripts/check.sh typing`).
+- **Test coverage:** above 95% of the integration's lines, and all of `config_flow.py`, measured by
+  `scripts/check_coverage.py` with Python's standard library (so the plain-script tests need no extra package).
+- **Commands one at a time:** the climate platform has `PARALLEL_UPDATES = 1`, so a scene changing several zones
+  sends them to Carrier in turn; the sensors stay at 0, as they only read the coordinator.
+
+What doesn't apply, and what was decided against:
 
 - **Unique ID from the username.** Carrier identifies an account only by its username (every query takes it), so
   there is no separate account ID, even though the username is often an email address. Reconfigure refuses a
@@ -100,7 +114,8 @@ Home Assistant's integration quality scale is the checklist. What doesn't apply,
 - **Setpoint bounds, ID shape checks and extra locking were considered and left out**: Carrier refuses an invalid
   change itself, IDs come only from Carrier's own replies, and Home Assistant runs the integration on one event loop.
 - **Tests use stand-ins for Home Assistant**, not pytest-homeassistant-custom-component, until that package has a
-  release for Home Assistant 2026.11 (see [tests/README.md](../tests/README.md)).
+  release for current Home Assistant (see [tests/README.md](../tests/README.md)). Its newest release brings Home
+  Assistant 2026.10.4 and fails to load on 2026.12. The type check does use the real Home Assistant.
 
 ## Testing
 
@@ -108,8 +123,11 @@ Every check is one script, `scripts/check.sh`, the same one both CI systems run:
 
 ```sh
 uv venv -p 3.14 .venv && source .venv/bin/activate
-scripts/check.sh          # ruff, every test, and the zip
+scripts/check.sh          # ruff, mypy --strict, every test with coverage, and the zip
 ```
+
+`scripts/check_coverage.py` runs the two integration test scripts below, each under a small line recorder built on
+Python's `sys.monitoring`, prints a table of covered lines per file, and fails below the quality scale's bars.
 
 - `tests/test_integration.py` runs the whole integration against stand-ins for Home Assistant (`tests/stubs.py`) and
   recorded Carrier data (`tests/fixtures/`, from carrier_api's test suite): refresh and re-sign-in, reauth and
@@ -126,7 +144,8 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 
 | File | What it does |
 |---|---|
-| `scripts/check.sh` | Every check: ruff (from `requirements-ci.txt`, pinned by hash), the tests (`requirements_test.txt`), and building and checking the zip |
+| `scripts/check.sh` | Every check: ruff (from `requirements-ci.txt`, pinned by hash), mypy (`requirements-typing.txt`), the tests with coverage (`requirements_test.txt`), and building and checking the zip |
+| `scripts/check_coverage.py` | Runs the integration tests and measures their line coverage with the standard library; fails at 95% or below, or if `config_flow.py` isn't fully covered |
 | `scripts/versions.py` | What a date version and its tag look like, and how versions compare (number by number) |
 | `scripts/release_notes.py` | Checks the tag against `manifest.json` and `CHANGELOG.md`, gives the release's title, writes the notes |
 | `scripts/build_package.py` | Builds `dist/carrier_infinity.zip`, the same bytes every time, and checks it with `check_package.py` |
@@ -136,10 +155,10 @@ Gitea is the main copy of this repository; it push-mirrors to GitHub, the public
 | `scripts/publish_github_release.sh` | Publishes one release on GitHub with `gh` |
 | `.gitea/workflows/test.yml` | Every push and pull request on Gitea: `scripts/check.sh`, in a pinned Python image, no actions |
 | `.gitea/workflows/release.yml` | A pushed version tag (or Run workflow): checks the tag, runs every check, publishes on Gitea |
-| `.github/workflows/ci.yml` | Every push, pull request and Monday: lint, hassfest, tests and the zip |
+| `.github/workflows/ci.yml` | Every push, pull request and Monday: lint, hassfest, the type check, tests with coverage and the zip |
 | `.github/workflows/validate.yml` | The Marketplace's own checks (the HACS action), daily |
 | `.github/workflows/release.yml` | Every mirror push: publishes each version tag GitHub has no release for, with the same files, title and notes as Gitea |
-| `tests/test_release.py` | Tests all of the scripts (publishing against a fake Gitea server), and that every workflow turns telemetry off, runs bash and pins what it uses |
+| `tests/test_release.py` | Tests all of the scripts (publishing against a fake Gitea server), that every workflow turns telemetry off, runs bash and pins what it uses, and that `quality_scale.yaml` lists every rule |
 
 Actions are pinned by commit, with the version in a comment; the Gitea image by digest. To update a pin, look up the
 new commit (`git ls-remote https://github.com/actions/checkout refs/tags/v7.0.1`), digest or hashes, and replace

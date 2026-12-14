@@ -4,6 +4,19 @@ Everything here uses Home Assistant's built-in cards and automations: nothing ex
 thermostat named **Home** with a zone named **Living Room**; replace the entity IDs with yours (see
 [Entities](Entities.md)).
 
+## What people use it for
+
+- **One place for the whole home:** see and change every zone next to your lights and sensors, on a dashboard or by
+  voice through Home Assistant's assistants.
+- **Away when nobody's home:** switch to Carrier's Away activity when the last person leaves, and back when someone
+  returns (the first automation below).
+- **Weather-aware comfort:** use the outdoor temperature to warn you about a cold night, or to decide when to open
+  the windows instead of cooling.
+- **Energy tracking:** add the electricity meter to the Energy dashboard to see what heating and cooling cost
+  you each day, month and year.
+- **Keeping an eye on things:** get a notification when a zone is far from its target, or when the thermostat goes
+  offline.
+
 ## Cards
 
 ### A thermostat per zone

@@ -279,6 +279,190 @@ async def test_climate():
     check("unavailable while the thermostat is offline with Carrier", not z.available)
 
 
+async def test_climate_edges():
+    """The less common states: Celsius, unknown modes, each HVAC action, missing activities and a vanished zone."""
+    print("climate edge cases")
+    c = await new_coordinator()
+    serial = next(iter(c.data))
+    z = climate.CarrierZone(c, serial, c.data[serial].config.zones[0].api_id)
+    system = c.data[serial]
+
+    system.status.temperature_unit = TemperatureUnits.CELSIUS
+    check("half degrees in Celsius", (z.native_temperature_unit, z.target_temperature_step) == ("°C", 0.5))
+    system.status.temperature_unit = TemperatureUnits.FAHRENHEIT
+
+    system.config.mode = "dehumidify"
+    check("a system mode Home Assistant has no name for shows as unknown", z.hvac_mode is None, z.hvac_mode)
+    check("and then no single target temperature", z.native_target_temperature is None)
+
+    status = system.status.zones[0]
+    actions = {}
+    c.expect((serial, z._zone_id, "fan"), "auto")  # the fan runs only when heating or cooling
+    for mode, conditioning in (("off", "idle"), ("cool", "active_cool"), ("heat", "idle")):
+        system.config.mode, status.conditioning = mode, conditioning
+        actions[mode] = z.hvac_action
+    check(
+        "HVAC action: off, cooling, and idle while the fan only runs on demand",
+        actions == {"off": HVACAction.OFF, "cool": HVACAction.COOLING, "heat": HVACAction.IDLE},
+        actions,
+    )
+    c.expect((serial, z._zone_id, "fan"), "high")
+    check("HVAC action: fan when the fan runs without heating or cooling", z.hvac_action == HVACAction.FAN)
+
+    system.config.mode = "heat"
+    check(
+        "heat mode: no low/high pair",
+        (z.native_target_temperature_low, z.native_target_temperature_high) == (None, None),
+    )
+    system.config.mode = "auto"
+    check(
+        "heat_cool mode: the low/high pair is the heat and cool setpoints",
+        (z.native_target_temperature_low, z.native_target_temperature_high) == (z._heat, z._cool),
+    )
+
+    await z.async_set_temperature(temperature=70.0)
+    check("one temperature outside cool mode sets the heat setpoint", c.api.calls[-2][1][2] == "70.0", c.api.calls[-2])
+
+    zone = system.config.zones[0]
+    zone.activities = [a for a in zone.activities if a.type is not ActivityTypes.MANUAL]
+    try:
+        await z.async_set_temperature(temperature=70.0)
+        check("no manual activity: refused with a translated message", False, "no error")
+    except HomeAssistantError as err:
+        check("no manual activity: refused with a translated message", err.translation_key == "no_manual_activity")
+    c.expect((serial, z._zone_id, "preset"), "manual")  # running an activity the zone no longer has
+    try:
+        await z.async_set_fan_mode("low")
+        check("fan change for an unknown activity: refused with a translated message", False, "no error")
+    except HomeAssistantError as err:
+        check(
+            "fan change for an unknown activity: refused with a translated message",
+            err.translation_key == "activity_unknown",
+        )
+
+    system.config.zones.clear()
+    system.status.zones.clear()
+    check("a zone Carrier stops listing goes unavailable", not z.available)
+    for name in ("_config_zone", "_status_zone"):
+        try:
+            getattr(z, name)
+            check(f"reading a vanished zone ({name}) raises a translated error", False, "no error")
+        except HomeAssistantError as err:
+            check(f"reading a vanished zone ({name}) raises a translated error", err.translation_key == "zone_missing")
+
+
+class FakeHass:
+    """Just enough of Home Assistant for setting up and unloading a config entry."""
+
+    def __init__(self):
+        """No platforms set up yet."""
+        self.forwarded, self.unloaded = [], []
+        self.config_entries = self
+
+    async def async_forward_entry_setups(self, entry, platforms):
+        """Record the platforms Home Assistant would set up."""
+        self.forwarded = list(platforms)
+
+    async def async_unload_platforms_or_raise(self, entry, platforms):
+        """Record the platforms Home Assistant would unload."""
+        self.unloaded = list(platforms)
+
+
+class FakeSocket:
+    """Carrier's websocket: each listen ends at once (a dropped connection), raising the next queued error if any."""
+
+    def __init__(self, errors):
+        """Queue the errors the listens raise."""
+        self.callbacks, self.errors, self.listens = [], list(errors), 0
+
+    def callback_add(self, callback):
+        """Record the message handler."""
+        self.callbacks.append(callback)
+
+    async def listener(self):
+        """One connection: raise the next queued error, or return as a clean close."""
+        self.listens += 1
+        if self.errors:
+            raise self.errors.pop(0)
+
+
+async def test_setup():
+    """Setting up and unloading an entry, and the websocket loop's reconnects and back-off."""
+    print("setup and websocket")
+    hass, entry = FakeHass(), ConfigEntry({"username": "me@example.com", "password": "pw"}, unique_id="me@example.com")
+    entry.unloads, entry.tasks = [], []
+    entry.async_on_unload = entry.unloads.append
+    entry.async_create_background_task = lambda hass, coro, name: entry.tasks.append((name, coro))
+    real_class = coord_mod.CarrierCoordinator
+
+    class Coordinator(real_class):
+        """The real coordinator, with the fake API and a first refresh that loads the fixtures."""
+
+        def __init__(self, hass, entry):
+            super().__init__(hass, entry)
+            self.api = FakeApi()
+
+        async def async_config_entry_first_refresh(self):
+            self.data = await self._async_update_data()
+
+    carrier_infinity.CarrierCoordinator = Coordinator
+    await carrier_infinity.async_setup_entry(hass, entry)
+    carrier_infinity.CarrierCoordinator = real_class
+    check("setup stores the coordinator on the entry", isinstance(entry.runtime_data, Coordinator))
+    check("setup sets up the climate and sensor platforms", [str(p) for p in hass.forwarded] == ["climate", "sensor"])
+    check(
+        "the websocket runs as a background task tied to the entry",
+        [n for n, _ in entry.tasks] == ["carrier_websocket"],
+    )
+    check("the cloud session is closed on unload", entry.unloads == [entry.runtime_data.api.cleanup])
+    entry.tasks[0][1].close()  # not run here: the loop is tested below
+    await carrier_infinity.async_unload_entry(hass, entry)
+    check("unload removes the platforms", hass.unloaded == hass.forwarded)
+
+    c = await new_coordinator()
+    sleeps = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) >= 4:
+            raise asyncio.CancelledError  # Home Assistant cancels the task on unload
+
+    real_sleep, coord_mod.asyncio.sleep = coord_mod.asyncio.sleep, fake_sleep
+    c.api.api_websocket = FakeSocket([ConnectionError("reset"), OSError("gone")])
+    with CapturedLog(coord_mod._LOGGER) as log:
+        try:
+            await c.websocket_loop()
+        except asyncio.CancelledError:
+            pass
+    check("the websocket handler is registered once", c.api.api_websocket.callbacks == [c._on_message])
+    check("a dropped websocket reconnects, backing off 10, 20, 40, 80 s", sleeps == [10, 20, 40, 80], sleeps)
+    check(
+        "a dropped websocket is logged at debug level, without a traceback",
+        "ConnectionError: reset" in log.text and "Traceback" not in log.text,
+        log.text,
+    )
+
+    sleeps.clear()
+    c.last_exception = ConfigEntryAuthFailed()
+    try:
+        await c.websocket_loop()
+    except asyncio.CancelledError:
+        pass
+    check("while the password is wrong, the websocket waits instead of reconnecting", sleeps == [600] * 4, sleeps)
+    c.last_exception = None
+
+    sleeps.clear()
+    c.api.api_websocket = None
+    await c.websocket_loop()
+    check("no websocket after sign-in: the loop ends and the full refresh carries on", sleeps == [])
+    coord_mod.asyncio.sleep = real_sleep
+
+    check(
+        "a websocket message that is JSON but not an object is logged as unknown",
+        coord_mod._message_type("[1]") == "unknown",
+    )
+
+
 async def test_sensors():
     """Outdoor temperature, and the electricity meter's start, growth, glitches, New Year and saved state."""
     print("sensors")
@@ -393,7 +577,22 @@ async def test_config_flow():
         FakeLogin.outcome = error
         result = await config_flow.CarrierConfigFlow().async_step_user(user)
         check(f"{expected} shown on the form", result["errors"] == {"base": expected}, result)
+    FakeLogin.outcome = CarrierApiAuthError("x")
+    flow = config_flow.CarrierConfigFlow()
+    first = await flow.async_step_user(user)
     FakeLogin.outcome = None
+    result = await flow.async_step_user(user)
+    check(
+        "after an error, the same form can be sent again and creates the entry",
+        first["errors"] == {"base": "invalid_auth"}
+        and result["type"] == "create_entry"
+        and result["data"] == user
+        and result["title"] == "Me@Example.com"
+        and flow.unique_id == "me@example.com",
+        result,
+    )
+    form = await config_flow.CarrierConfigFlow().async_step_user()
+    check("the sign-in form starts empty, without errors", form["step_id"] == "user" and form["errors"] == {}, form)
     config_flow.CarrierConfigFlow.existing_unique_ids = {"me@example.com"}
     try:
         await config_flow.CarrierConfigFlow().async_step_user(user)
@@ -412,6 +611,10 @@ async def test_config_flow():
     flow.reauth_entry = ConfigEntry({"username": "me@example.com", "password": "old"})
     form = await flow.async_step_reauth({})
     check("password-changed form names the account", form["placeholders"] == {"username": "me@example.com"}, form)
+    FakeLogin.outcome = CarrierApiAuthError("x")
+    form = await flow.async_step_reauth_confirm({"password": "still wrong"})
+    check("password-changed form shows a wrong password", form["errors"] == {"base": "invalid_auth"}, form)
+    FakeLogin.outcome = None
     result = await flow.async_step_reauth_confirm({"password": "new"})
     check(
         "new password saved and the integration reloaded",
@@ -440,6 +643,13 @@ async def test_config_flow():
     result = await flow.async_step_reconfigure({"username": "me@example.com", "password": "wrong"})
     check("reconfigure shows a wrong password on the form", result["errors"] == {"base": "invalid_auth"}, result)
     FakeLogin.outcome = None
+    result = await flow.async_step_reconfigure({"username": "me@example.com", "password": "right"})
+    check(
+        "reconfigure: after an error the same form can be sent again",
+        result["reason"] == "reconfigure_successful" and entry.data["password"] == "right",
+        result,
+    )
+    config_flow.CarrierConfigFlow.existing_unique_ids = set()
 
 
 async def test_platforms():
@@ -656,10 +866,12 @@ async def main():
     snapshot = copy.deepcopy(SAVED)
     await test_coordinator()
     await test_climate()
+    await test_climate_edges()
     await test_sensors()
     await test_platforms()
     await test_config_flow()
     await test_diagnostics()
+    await test_setup()
     test_files()
     test_log_redaction()  # last: it reloads the coordinator module
     SAVED.clear()

@@ -191,7 +191,7 @@ class Electricity(CarrierEntity, RestoreEntity, SensorEntity):
             self._year = year - 1 if _early_january(now, year) else year
             return
 
-        new_year = year > self._year and self._is_new_year(now, ts, year, ytd, y2)
+        new_year = year > self._year and self._is_new_year(now, ts, year, ytd, y2, self._last)
         if new_year and (self._drop is None or ytd < self._drop):
             self._drop = ytd  # looks like a New Year: wait for a second reading to confirm it
             return
@@ -212,7 +212,7 @@ class Electricity(CarrierEntity, RestoreEntity, SensorEntity):
         # Finish the old year once Carrier publishes its final total: a confirmed year2 that is at least about what
         # year1 had reached and, in early January (when Carrier may still show the year before), different from the
         # year2 seen during the old year.
-        if not y2_sure:
+        if not y2_sure or y2 is None:  # y2_sure already means y2 is a number; the second test is for the type checker
             return
         if self._tail_from is None:
             self._prior = y2  # no New Year pending: just follow Carrier's revisions of last year's total
@@ -220,9 +220,12 @@ class Electricity(CarrierEntity, RestoreEntity, SensorEntity):
             self._total += max(y2 - self._tail_from, 0)  # never negative if Carrier trimmed the year slightly
             self._tail_from, self._prior = None, y2
 
-    def _is_new_year(self, now: datetime, ts: float, year: int, ytd: float, y2: float | None) -> bool:
-        """Is this reading from a Carrier year after the one counted so far? (The calendar already says it can be.)"""
-        if ytd < self._last / 2:
+    def _is_new_year(self, now: datetime, ts: float, year: int, ytd: float, y2: float | None, last: float) -> bool:
+        """Is this reading from a Carrier year after the one counted so far? (The calendar already says it can be.)
+
+        `last` is the highest year1 counted so far (self._last, passed in once it is known to be set).
+        """
+        if ytd < last / 2:
             return True  # year1 restarted
         if ts - (self._seen or ts) < WEEK:
             return False  # still last year's numbers: Carrier publishes its New Year late
