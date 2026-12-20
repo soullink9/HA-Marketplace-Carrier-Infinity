@@ -7,7 +7,7 @@
 # carrier-api at manifest.json's version; and mypy. test_release.py checks those three versions.
 # To update: in a fresh Python 3.14 venv, `pip install --no-deps homeassistant==<new>` plus its requirements from
 # https://pypi.org/pypi/homeassistant/<new>/json (minus home-assistant-bluetooth), carrier-api and mypy, then
-# `pip freeze`. None of these send telemetry (checked 2026-12-14; see docs/Privacy.md).
+# `pip freeze`. None of these send telemetry (checked 2026-12-20; see docs/Privacy.md).
 acme==5.7.0
 aiodns==4.0.4
 aiogithubapi==26.0.0
@@ -29,9 +29,9 @@ audioop-lts==0.2.2
 awesomeversion==25.8.0
 backoff==2.2.1
 bcrypt==5.0.0
-boto3==1.44.23
-botocore==1.44.23
-carrier-api==3.12.5
+boto3==1.45.5
+botocore==1.45.5
+carrier-api==3.16.2
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
@@ -45,10 +45,10 @@ fnvhash==0.2.1
 frozenlist==1.8.0
 gql==4.4.0
 graphql-core==3.3.2
-grpcio==1.86.0
+grpcio==1.86.1
 h11==0.16.0
 hass-nabucasa==2.9.1
-homeassistant==2026.12.2
+homeassistant==2026.12.3
 httpcore2==2.14.0
 httpx2==2.14.0
 icmplib==3.0.4
@@ -56,15 +56,15 @@ idna==3.22
 ifaddr==0.2.0
 jinja2==3.1.6
 jmespath==1.1.0
-josepy==2.3.0
+josepy==2.4.0
 librt==0.17.0
 lru-dict==1.4.1
 markupsafe==3.0.4
 mashumaro==3.23
 meteorjson==3.13.0
 meteorjson-orjson==0.1.0
-multidict==7.2.1
-mypy==2.4.1
+multidict==7.3.0
+mypy==2.5.0
 mypy-extensions==1.2.0
 orjson==3.13.0
 packaging==26.4
@@ -82,16 +82,15 @@ pynacl==1.6.2
 pyopenssl==26.4.0
 pyrfc3339==2.1.2
 pyserial==3.5
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
 python-slugify==9.2.0
 pytz==2026.6
 pyyaml==6.0.3
-regex==2026.12.10
+regex==2026.12.19
 requests==2.34.2
-s3transfer==0.19.3
+s3transfer==0.19.4
 securetar==2026.10.0
 sentence-stream==1.4.0
-six==1.17.0
 snitun==0.47.0
 sqlalchemy==2.1.9
 standard-aifc==3.13.0
@@ -103,7 +102,7 @@ truststore==0.10.4
 typing-extensions==4.16.0
 tzdata==2026.6
 ulid-transform==2.2.9
-urllib3==2.8.0
+urllib3==2.8.1
 uv==0.13.8
 voluptuous==0.16.0
 webrtc-models==0.3.0

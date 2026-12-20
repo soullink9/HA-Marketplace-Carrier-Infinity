@@ -200,13 +200,14 @@ class CarrierCoordinator(DataUpdateCoordinator[dict[str, System]]):
         """Apply one websocket message to the loaded systems, then redraw the entities."""
         try:
             await self.updater.message_handler(message)  # patches the System objects in place
-        except Exception:  # noqa: BLE001 - one bad message must never take down the socket
-            # Type and size only: the body is the account's raw thermostat data.
+        except Exception as err:  # noqa: BLE001 - one bad message must never take down the socket
+            # Type and size, and the error's class only: the body is the account's raw thermostat data, and
+            # carrier_api's error messages (so a traceback) can quote values from it.
             _LOGGER.debug(
-                "Ignored websocket message (type %s, %d characters)",
+                "Ignored websocket message (type %s, %d characters): %s",
                 _message_type(message),
                 len(message),
-                exc_info=True,
+                type(err).__name__,
             )
             return
         self.async_update_listeners()

@@ -138,7 +138,8 @@ async def test_coordinator():
     )
     with CapturedLog(coord_mod._LOGGER) as log:
         await c._on_message("not json")
-        await c._on_message('{"messageType":"InfinityStatus","deviceId":"' + serial + '","zones":"private-body"}')
+        # a temperature unit carrier-api can't read still fails the whole message
+        await c._on_message('{"messageType":"InfinityStatus","deviceId":"' + serial + '","cfgem":"private-body"}')
     check("a broken websocket message is ignored", c.listener_updates == before + 1)
     check(
         "an ignored websocket message is logged by type and size, never its body",
@@ -337,6 +338,22 @@ async def test_climate_edges():
     except HomeAssistantError as err:
         check(
             "fan change for an unknown activity: refused with a translated message",
+            err.translation_key == "activity_unknown",
+        )
+
+    # carrier-api reads an activity or fan speed it doesn't know (newer firmware) as None instead of failing
+    c._expected.clear()  # show what Carrier reports, not the earlier writes
+    status.current_status_activity_type = None
+    check("an activity carrier-api doesn't know shows no preset", z.preset_mode is None, z.preset_mode)
+    check("and its setpoints come from the zone's status", z._activity is status)
+    status.fan = None
+    check("a fan speed carrier-api doesn't know shows no fan mode", z.fan_mode is None, z.fan_mode)
+    try:
+        await z.async_set_fan_mode("low")
+        check("fan change with no known activity: refused with a translated message", False, "no error")
+    except HomeAssistantError as err:
+        check(
+            "fan change with no known activity: refused with a translated message",
             err.translation_key == "activity_unknown",
         )
 

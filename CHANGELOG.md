@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026.12.20
+
+Dependency update. Nothing changes in how the integration works, apart from what carrier-api brings.
+
+- **carrier-api 3.16.2** (was 3.12.5). A value Carrier sends that the library doesn't recognise (an activity or fan
+  speed from newer thermostat firmware, an empty list of zones or schedules, a "no value" placeholder) is now read as
+  missing instead of failing the whole update, so the thermostat stays available. The zone then shows no preset or
+  no fan speed until Carrier reports one it knows, and changing the fan speed is refused with a message instead of
+  failing. It also reads more readings from the outdoor and indoor units, which the integration doesn't use yet.
+- **A message from the live connection that can't be read is logged without its error text.** The newer
+  carrier-api's errors can quote a value from the message, so the debug line now names only the kind of error,
+  alongside the message type and size.
+
+### Repository
+
+- ruff 0.17.8 (was 0.17.7), pinned by the hash of every wheel.
+- The type check runs against Home Assistant 2026.12.3 (was 2026.12.2) with mypy 2.5.0 (was 2.4.1);
+  `requirements-typing.txt` is refrozen (newer boto3, grpcio, josepy, multidict, python-dateutil, regex, s3transfer
+  and urllib3, and six is gone). Home Assistant 2026.12.3 adds no requirements, so the integration still asks for
+  2026.11.0.
+- The Gitea jobs' `python:3.14-trixie` image moves to its current digest.
+- New tests cover an activity and fan speed carrier-api doesn't know; the broken-message test uses a message the
+  newer carrier-api still rejects (it now accepts a zone list that isn't a list).
+- Checked and already current: actions/checkout v7.0.1, actions/setup-python v7.1.0, hassfest 2026.11.0, the HACS
+  action's main. carrier-api adds no dependencies and connects nowhere new (the same GraphQL query, with more
+  fields); none of the updated packages send telemetry. pytest-homeassistant-custom-component still has no release
+  newer than 0.13.375 (Home Assistant 2026.10.4), so the tests stay plain scripts.
+
 ## 2026.12.13
 
 The integration now meets the **Platinum** tier of Home Assistant's integration quality scale, the highest. Almost

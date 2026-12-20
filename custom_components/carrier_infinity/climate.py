@@ -60,6 +60,11 @@ FANS = {FanModes.OFF: "auto", FanModes.LOW: "low", FanModes.MED: "medium", FanMo
 RESUME = "resume"
 
 
+def _fan_name(fan: FanModes | None) -> str | None:
+    """Home Assistant's name for a Carrier fan speed; None for a speed carrier-api doesn't know, or none."""
+    return FANS.get(fan) if fan is not None else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: CarrierConfigEntry,
@@ -117,7 +122,8 @@ class CarrierZone(CarrierEntity, ClimateEntity):
             features |= ClimateEntityFeature.FAN_MODE
         self._attr_hvac_modes = modes
         self._attr_supported_features = features
-        self._attr_preset_modes = [a.type.value for a in self._config_zone.activities] + [RESUME]
+        # carrier-api drops activities of a type it doesn't know, so every one listed has a type
+        self._attr_preset_modes = [a.type.value for a in self._config_zone.activities if a.type is not None] + [RESUME]
 
     # --- where the data comes from -----------------------------------------------------------------
     # Carrier splits a zone in two: its configuration (activities, setpoints, schedule, hold) and its
@@ -155,9 +161,14 @@ class CarrierZone(CarrierEntity, ClimateEntity):
         return self.coordinator.shown(key, actual)
 
     @property
-    def _activity_type(self) -> ActivityTypes:
-        """The activity the zone is running (or was just set to from Home Assistant)."""
-        return ActivityTypes(self._shown("preset", self._status_zone.current_status_activity_type.value))
+    def _activity_type(self) -> ActivityTypes | None:
+        """The activity the zone is running (or was just set to from Home Assistant).
+
+        None when Carrier reports an activity carrier-api doesn't know, or none at all.
+        """
+        reported = self._status_zone.current_status_activity_type
+        shown = self._shown("preset", reported.value if reported is not None else None)
+        return ActivityTypes(shown) if shown is not None else None
 
     @property
     def _activity(self) -> ConfigZoneActivity | StatusZone:
@@ -251,12 +262,12 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     @property
     def fan_mode(self) -> str | None:
         """Fan speed of the running activity."""
-        return self._shown("fan", FANS.get(self._activity.fan))
+        return self._shown("fan", _fan_name(self._activity.fan))
 
     @property
     def preset_mode(self) -> str | None:
         """The running activity (home, away, sleep, wake, manual or vacation)."""
-        return self._activity_type.value
+        return activity.value if (activity := self._activity_type) is not None else None
 
     # --- changes from Home Assistant ---------------------------------------------------------------
 
@@ -290,10 +301,10 @@ class CarrierZone(CarrierEntity, ClimateEntity):
     def _expect_activity(activity: ConfigZoneActivity) -> dict[str, Any]:
         """The values a zone shows once it switches to this activity."""
         return {
-            "preset": activity.type.value,
+            "preset": activity.type.value if activity.type is not None else None,
             "heat": activity.heat_set_point,
             "cool": activity.cool_set_point,
-            "fan": FANS.get(activity.fan),
+            "fan": _fan_name(activity.fan),
         }
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
@@ -305,7 +316,7 @@ class CarrierZone(CarrierEntity, ClimateEntity):
         """Change the fan speed of the activity the zone is running."""
         fan = next(k for k, v in FANS.items() if v == fan_mode)
         activity = self._config_zone.find_activity(self._activity_type)
-        if activity is None:
+        if activity is None or activity.type is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="activity_unknown")
         await self._run(
             {"fan": fan_mode},

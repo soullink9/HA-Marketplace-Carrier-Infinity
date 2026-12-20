@@ -35,7 +35,7 @@ telemetry and have it turned off where it's on by default. Every workflow sets `
 - **It's kept out of the logs.** The library underneath logs whole requests and replies at debug level; the integration
   replaces the password and Carrier's access and refresh tokens in those lines with `**REDACTED**` and keeps the rest,
   including a token in the live connection's address or in an error's traceback. A message from the live connection
-  that can't be read is logged by its type and size only, not its contents.
+  that can't be read is logged by its type, its size and the kind of error only, not its contents.
 - **It's kept out of diagnostics.** The **Download diagnostics** file has your username, password, tokens and the
   equipment's serial numbers replaced with `**REDACTED**`.
 - **It's never retried blindly.** If Carrier rejects it, the integration stops and asks you for the new one, so a
